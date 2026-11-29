@@ -412,10 +412,14 @@ Content-Type: application/vnd.api+json     Accept: application/vnd.api+json
           "secret": "<shared secret>", "type": "subscribe.datapoint"}}
 ```
 
-200 with the subscription object; all three `meta` fields are required.
+200; all three `meta` fields are required. 🪤 **The 200 body is a list of *datapoint* rows, not the
+subscription object the specification describes, and the subscription id is only in a relationship
+link** — this sentence used to say "200 with the subscription object", which is where two real
+defects came from. See §3e for the verbatim shape and do not write a fixture from this paragraph.
 `DELETE /subscriptions/{id}` → 204, and the delete was proven by re-driving the bus and recording
 silence rather than by the status code. `GET /subscriptions/{id}/datapoints` lists what is
-subscribed.
+subscribed, and a listed record reports its callback url in **`attributes.url`** (its `meta` holds
+only `{"type": "subscribe.datapoint"}`).
 
 1. **A plain `http://` callback is accepted and honoured**, against the spec's HTTPS-only `url`:
    accepted, listed with the scheme intact, and really delivered (proven after first proving the
@@ -597,13 +601,69 @@ Three things follow, and the third is the useful one:
   *message* out, because that names the controller's address and the reason is an entity attribute
   that travels into a diagnostics download.
 
-**Which 5xx, and therefore why, is still unknown** — do not fix towards a guess. The candidates
-have not been narrowed by anything measured: the callback URL Home Assistant resolved (diagnostics
-redacts the host by design, so the scheme and whether it is an IP or a name are not in the file),
-the two automation-trigger virtuals going out in the body (`_wanted` is every exported datapoint,
-and on this installation the poll returns both virtuals, so they are *not* filtered on either side),
-or a body of 44 ids. The next diagnostics download from an 0.9.1-or-later build answers the first
-question for free; reproducing `POST /subscribe` against a controller answers all of them.
+### 3e. The reproduction, 2026-11-29: the 5xx was transient and the real defects were elsewhere
+
+`POST /subscribe` was finally driven against the owner's live controller with the **exact body the
+integration sends** (44 ids, one request — below `PUSH_SUBSCRIBE_CHUNK`, so batching never engages).
+It answered **HTTP 200**, twice, minutes apart. That **eliminates all three candidates** §3d was
+ranking: not the body size, not the two automation-trigger virtuals (both were in the body both
+times), and not a down controller-side component. The 5xx the diagnostics file recorded was a
+*transient* answer from an endpoint that normally works — which is also why no code should have been
+written towards any of those three readings.
+
+What the reproduction did find is two defects that no status code would ever have revealed, both
+sitting in code that 44 green unit tests covered:
+
+1. 🪤 **A 200 is not the subscription object the specification describes.** The body is a list of
+   **datapoint** rows — one per subscribed id, each with its current value — and the subscription id
+   appears *only* inside a relationship link:
+
+   ```json
+   { "data": [ { "type": "datapoint", "id": "<datapoint-uuid>",
+                 "attributes": { "timestamp": "…Z", "value": "0" },
+                 "relationships": { "datapointSubscription": {
+                   "links": { "related": "/subscriptions/<subscription-uuid>" } } } } ] }
+   ```
+
+   `subscription_id_from_response` was returning `data[0].id`, i.e. **the first datapoint's id**. It
+   is a well-formed UUID, so nothing looked wrong — but no `DELETE /subscriptions/{that}` can match
+   it. That answers 404, and 404 counts as success on purpose ("a record that is already absent is
+   the state the caller wanted"), so **unload and every re-assert reported a clean teardown while
+   leaving the real record in place.**
+
+2. 🪤 **A listed subscription reports its callback url in `attributes`, not in `meta`.**
+   `GET /subscriptions` answers
+   `{"id", "type": "subscription", "meta": {"type": "subscribe.datapoint"}, "attributes": {"url",
+   "secret", "schneider:origin"}}` — `meta` carries only the subscription *type*.
+   `callback_path_matches` read `meta.url`, got nothing, and returned False for every record. Since
+   an unidentifiable record is deliberately left alone rather than deleted on a guess, orphan
+   reconciliation was a **silent no-op** on the only firmware it has ever run against.
+
+The consequence was measured, not inferred: the controller was holding **25 subscriptions** for that
+one installation, all on the same callback path, each covering all 44 datapoints and each with its
+own signing secret. So every change was delivered **25 times**, and because Home Assistant keeps only
+the most recent secret, 24 of those copies could never verify — a push channel that accumulates its
+own interference. (The count was observed dropping from 25 to 1 within minutes without anything here
+deleting them, so the controller appears to prune records of its own accord; the rule is unmeasured,
+and nothing depends on it.)
+
+Both are fixed by reading the measured shape with the specification's shape kept as a fallback, and
+the whole loop was then confirmed against the live controller: subscribe → 200 → the id the helper
+extracts is a real record covering 44 datapoints → `callback_path_matches` finds it by path →
+`DELETE` → **204**, where the old id had earned a 404. Existing strays clean themselves up on the
+next re-assert.
+
+Two incidental answers from the same round, neither of which anything depends on: **a re-subscribe
+duplicates rather than replaces** (25 records for one url proves it), and `attributes.timestamp` on
+a datapoint is the **time of the read**, not the time the value last changed — all 44 came back
+stamped within a second of the request, so it can never be used to detect a stale value or a frozen
+export.
+
+🪤 **The lesson is about the fixtures, not the firmware.** Both defects were in pure, fully
+unit-tested helpers. The tests passed because their fixtures were written from this document's prose
+rather than from a recorded response, so they asserted a shape the controller has never emitted.
+A fixture for a remote API is only evidence if it was copied from that API's answer — the tests now
+carry the verbatim measured shapes, named as such.
 
 The alternative that already works, and why it is still the wrong choice here: the localbus
 WebSocket at `/apps/localbus.lp` upgrades (101) over pinned TLS with Basic auth and carries live

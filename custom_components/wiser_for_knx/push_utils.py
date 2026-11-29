@@ -183,16 +183,62 @@ def parse_callback_body(raw: bytes) -> list[dict[str, Any]]:
 
 
 def subscription_id_from_response(payload: Any) -> str | None:
-    """Return the subscription id from a `POST /subscribe` response."""
+    """Return the subscription id from a `POST /subscribe` response.
+
+    🪤 **A 200 from this firmware does not contain a subscription object.**
+    Measured against the live controller on 2026-11-28 with the exact body the
+    integration sends: `data` is a list of **datapoint** rows, each carrying its
+    own value, and the subscription id appears only inside
+
+        data[n].relationships.datapointSubscription.links.related
+            == "/subscriptions/<subscription-id>"
+
+    So `data[0].id` is a **datapoint** id, and returning it - which is what this
+    helper used to do - stored a plausible-looking UUID that no
+    `DELETE /subscriptions/{id}` can ever match. That answers 404, which
+    `async_delete_subscription` counts as success, so neither unload nor a
+    re-assert ever removed a record and 25 of them accumulated against one
+    installation.
+
+    A row's `id` is therefore only trusted when the row says `type:
+    "subscription"`, which is the shape the KNX spec describes and the earlier
+    measurement write-up recorded; the related link is what this firmware
+    actually answers. Neither present answers None, which the caller turns into
+    a failure rather than a guess.
+    """
     if not isinstance(payload, dict):
         return None
     data = payload.get("data")
-    if isinstance(data, list):
-        data = next((item for item in data if isinstance(item, dict)), None)
-    if not isinstance(data, dict):
+    rows = data if isinstance(data, list) else [data]
+    rows = [row for row in rows if isinstance(row, dict)]
+    for row in rows:
+        if row.get("type") == "subscription":
+            sub_id = row.get("id")
+            if isinstance(sub_id, str) and sub_id:
+                return sub_id
+    for row in rows:
+        sub_id = _subscription_id_from_relationships(row)
+        if sub_id:
+            return sub_id
+    return None
+
+
+def _subscription_id_from_relationships(row: dict[str, Any]) -> str | None:
+    """Return the subscription id a datapoint row links to, if it carries one."""
+    relationships = row.get("relationships")
+    if not isinstance(relationships, dict):
         return None
-    sub_id = data.get("id")
-    return sub_id if isinstance(sub_id, str) and sub_id else None
+    for relationship in relationships.values():
+        if not isinstance(relationship, dict):
+            continue
+        links = relationship.get("links")
+        related = links.get("related") if isinstance(links, dict) else None
+        if not isinstance(related, str) or "/subscriptions/" not in related:
+            continue
+        candidate = related.rstrip("/").rsplit("/", 1)[-1]
+        if candidate:
+            return candidate
+    return None
 
 
 def callback_path_matches(subscription: Any, path: str) -> bool:
@@ -208,12 +254,27 @@ def callback_path_matches(subscription: Any, path: str) -> bool:
     A record whose url this firmware does not report answers False - a
     subscription that cannot be identified is left alone rather than deleted on
     a guess.
+
+    🪤 **The url is in `attributes`, not in `meta`.** Measured against
+    `GET /subscriptions` on the live controller (2026-11-28): a listed record is
+    `{"id", "type": "subscription", "meta": {"type": "subscribe.datapoint"},
+    "attributes": {"url", "secret", "schneider:origin"}}` - so `meta` carries
+    only the subscription *type* and reading the url from it answered None for
+    every record, which made reconciliation a no-op and let orphans pile up
+    unseen. `meta` is still read as a fallback, because that is the shape the
+    spec describes.
     """
     if not isinstance(subscription, dict):
         return False
-    meta = subscription.get("meta")
-    url = meta.get("url") if isinstance(meta, dict) else None
-    if not isinstance(url, str) or not url:
+    url = None
+    for section in ("attributes", "meta"):
+        container = subscription.get(section)
+        if isinstance(container, dict):
+            candidate = container.get("url")
+            if isinstance(candidate, str) and candidate:
+                url = candidate
+                break
+    if url is None:
         return False
     try:
         return (urlsplit(url).path or "/") == path

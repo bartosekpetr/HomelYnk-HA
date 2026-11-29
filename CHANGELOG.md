@@ -6,6 +6,33 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- **Push subscriptions were never cleaned up, and piled up on the controller.**
+  Two separate defects, both found by running the real requests against a live
+  controller for the first time on 2026-11-28, and both invisible to the test
+  suite because its fixtures had been written from the protocol description
+  rather than from a recorded response.
+  - A successful `POST /subscribe` does **not** answer with the subscription
+    object the specification describes: this firmware returns a list of
+    *datapoint* rows, and the subscription id appears only inside
+    `relationships.datapointSubscription.links.related`. The integration was
+    taking `data[0].id`, which is the first **datapoint's** id — a
+    plausible-looking UUID that no `DELETE /subscriptions/{id}` can ever match.
+    Deleting it answered 404, which counts as success, so unload and every
+    re-assert silently left the real record behind.
+  - Orphan reconciliation, the second line of defence, could not catch them
+    either: it read the callback url from a listed record's `meta.url`, while
+    this firmware reports it in `attributes.url`. Every record therefore looked
+    unidentifiable and was left alone by design.
+
+  Together these left **25 live subscriptions** against one installation, each
+  covering every exported datapoint and each with its own signing secret — so
+  the controller delivered every change 25 times, and 24 of those copies could
+  never verify against the one secret Home Assistant still held. Both shapes are
+  now read from the measured response, with the specification's shape kept as a
+  fallback, and the fix was confirmed end to end against the controller:
+  subscribe, find the record by its callback path, delete it, 204. Existing
+  strays are cleaned up automatically on the next re-assert.
+
 - **A failed push subscription now names the HTTP status, not just the error
   class.** The first time push ran on a real installation it failed and the
   sensor's `reason` read `WiserKnxServerError` — which says the controller

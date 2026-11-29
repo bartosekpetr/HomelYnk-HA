@@ -203,17 +203,115 @@ def test_parse_callback_body_drops_anything_that_is_not_a_value(raw):
     assert parse_callback_body(raw) == []
 
 
-def test_subscription_id_from_response():
-    assert subscription_id_from_response({"data": {"id": "sub-1"}}) == "sub-1"
-    assert subscription_id_from_response({"data": [{"id": "sub-2"}]}) == "sub-2"
+# The verbatim shape a live controller answered to the exact body this
+# integration sends (2026-11-28, 44 datapoints, HTTP 200): a list of *datapoint*
+# rows, with the subscription id only in a relationship link. Trimmed to two
+# rows; the structure is verbatim, the uuids are synthetic (the real ones are
+# a live installation's datapoint ids).
+MEASURED_SUBSCRIBE_RESPONSE = {
+    "data": [
+        {
+            "type": "datapoint",
+            "id": "aaaa1111-2222-3333-4444-555555555555",
+            "attributes": {"timestamp": "2026-11-22T16:27:52Z", "value": "0"},
+            "relationships": {
+                "datapointSubscription": {
+                    "links": {
+                        "related": "/subscriptions/cccc1111-2222-3333-4444-777777777777"
+                    }
+                }
+            },
+        },
+        {
+            "type": "datapoint",
+            "id": "bbbb1111-2222-3333-4444-666666666666",
+            "attributes": {"timestamp": "2026-11-22T16:27:52Z", "value": "off"},
+            "relationships": {
+                "datapointSubscription": {
+                    "links": {
+                        "related": "/subscriptions/cccc1111-2222-3333-4444-777777777777"
+                    }
+                }
+            },
+        },
+    ]
+}
+
+# The verbatim shape `GET /subscriptions` answered in the same round: the url is
+# in `attributes`, and `meta` carries only the subscription type.
+MEASURED_LISTED_SUBSCRIPTION = {
+    "id": "dddd1111-2222-3333-4444-888888888888",
+    "type": "subscription",
+    "meta": {"type": "subscribe.datapoint"},
+    "attributes": {
+        "url": "http://192.168.1.x:8123/api/webhook/abc123",
+        "secret": "not-the-real-one",
+        "schneider:origin": "local",
+    },
+}
+
+
+def test_subscription_id_comes_from_the_relationship_link_not_the_row_id():
+    """🪤 `data[0].id` is a *datapoint* id, so it must never be the answer.
+
+    Returning it stored a UUID that no `DELETE /subscriptions/{id}` can match;
+    that answers 404, which counts as success, so records accumulated - 25 of
+    them against one installation before this was measured.
+    """
+    assert (
+        subscription_id_from_response(MEASURED_SUBSCRIBE_RESPONSE)
+        == "cccc1111-2222-3333-4444-777777777777"
+    )
+
+
+def test_subscription_id_still_reads_a_spec_shaped_subscription_object():
+    """The shape the KNX spec describes keeps working, in either envelope."""
+    assert (
+        subscription_id_from_response({"data": {"type": "subscription", "id": "sub-1"}})
+        == "sub-1"
+    )
+    assert (
+        subscription_id_from_response(
+            {"data": [{"type": "subscription", "id": "sub-2"}]}
+        )
+        == "sub-2"
+    )
 
 
 @pytest.mark.parametrize(
     "payload",
-    [None, {}, {"data": None}, {"data": {}}, {"data": [{}]}, {"data": {"id": ""}}],
+    [
+        None,
+        {},
+        {"data": None},
+        {"data": {}},
+        {"data": [{}]},
+        {"data": {"type": "subscription", "id": ""}},
+        # a datapoint row with no relationship link is not an id to guess from
+        {"data": [{"type": "datapoint", "id": "aaaa1111-2222-3333-4444-555555555555"}]},
+        # a related link to some other collection is not a subscription
+        {
+            "data": [
+                {
+                    "type": "datapoint",
+                    "id": "dp-1",
+                    "relationships": {"x": {"links": {"related": "/functions/f-1"}}},
+                }
+            ]
+        },
+    ],
 )
 def test_subscription_id_missing(payload):
     assert subscription_id_from_response(payload) is None
+
+
+def test_callback_path_matches_the_measured_listed_shape():
+    """🪤 The url is in `attributes`; reading only `meta` matched nothing.
+
+    That is why orphan reconciliation was a silent no-op on the one firmware it
+    has ever run against.
+    """
+    assert callback_path_matches(MEASURED_LISTED_SUBSCRIPTION, PATH)
 
 
 def test_callback_path_matches_on_the_path_not_the_authority():
@@ -223,8 +321,9 @@ def test_callback_path_matches_on_the_path_not_the_authority():
     authority is deliberately not part of the comparison.
     """
     assert callback_path_matches(
-        {"id": "s", "meta": {"url": "http://10.0.0.5:8123" + PATH}}, PATH
+        {"id": "s", "attributes": {"url": "http://10.0.0.5:8123" + PATH}}, PATH
     )
+    # the spec-described envelope is still honoured as a fallback
     assert callback_path_matches({"id": "s", "meta": {"url": URL}}, PATH)
 
 
@@ -234,8 +333,10 @@ def test_callback_path_matches_on_the_path_not_the_authority():
         None,
         {},
         {"meta": {}},
+        {"attributes": {}},
         {"meta": {"url": None}},
-        {"meta": {"url": "http://192.168.1.x:8123/api/webhook/other-entry"}},
+        {"attributes": {"url": None}},
+        {"attributes": {"url": "http://192.168.1.x:8123/api/webhook/other-entry"}},
     ],
 )
 def test_callback_path_does_not_match_anything_else(subscription):

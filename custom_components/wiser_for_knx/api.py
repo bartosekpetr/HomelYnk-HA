@@ -452,10 +452,16 @@ class WiserKnxClient:
     ) -> str:
         """Register a push subscription and return its id.
 
-        `POST {api_base}/subscribe`, 200 with the subscription object. All three
-        `meta` fields are required. A plain `http://` callback url is accepted by
-        this firmware against its own spec, which is what makes push reachable
-        for a Home Assistant install with no TLS endpoint.
+        `POST {api_base}/subscribe`, 200. All three `meta` fields are required.
+        A plain `http://` callback url is accepted by this firmware against its
+        own spec, which is what makes push reachable for a Home Assistant
+        install with no TLS endpoint.
+
+        🪤 **The 200 body is not the subscription object the spec describes.**
+        Measured on the live controller 2026-11-28: it is a list of *datapoint*
+        rows and the subscription id is only in a relationship link, so the id
+        comes from `subscription_id_from_response`, which knows both shapes.
+        Never read `data[0].id` here - on this firmware that is a datapoint id.
 
         Nothing about the body is logged: it carries the signing secret.
         """

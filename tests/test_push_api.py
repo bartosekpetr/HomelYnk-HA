@@ -50,9 +50,39 @@ def test_subscribe_sends_the_measured_body_and_returns_the_id():
     assert body["meta"] == {"url": URL, "secret": SECRET, "type": SUBSCRIBE_TYPE}
 
 
+def test_subscribe_returns_the_id_from_the_measured_live_response():
+    """🪤 A 200 from this firmware is a list of *datapoint* rows.
+
+    Measured 2026-11-28 against the live controller with the exact body this
+    client sends: the subscription id is only in the relationship link, and
+    `data[0].id` is the first datapoint's id. Taking that one stored a UUID no
+    `DELETE /subscriptions/{id}` could match, so records were never cleaned up.
+    """
+    session = _session(
+        body={
+            "data": [
+                {
+                    "type": "datapoint",
+                    "id": "aaaa1111-2222-3333-4444-555555555555",
+                    "attributes": {"value": "0"},
+                    "relationships": {
+                        "datapointSubscription": {
+                            "links": {"related": "/subscriptions/cccc1111-2222"}
+                        }
+                    },
+                }
+            ]
+        }
+    )
+    result = asyncio.run(
+        _client(session).async_subscribe_datapoints(["dp1"], URL, SECRET)
+    )
+    assert result == "cccc1111-2222"
+
+
 def test_subscribe_keeps_the_vendor_json_accept_header():
     """An `application/json`-only Accept earns a 406 on this surface."""
-    session = _session(body={"data": {"id": "sub-1"}})
+    session = _session(body={"data": {"id": "sub-1", "type": "subscription"}})
     asyncio.run(_client(session).async_subscribe_datapoints(["dp1"], URL, SECRET))
     headers = session.post.call_args.kwargs["headers"]
     assert "application/vnd.api+json" in headers["Accept"]
