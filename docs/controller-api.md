@@ -666,9 +666,9 @@ and answers a considered 503; authentication is checked *before* it, since an un
 `POST /subscribe` answers 401, so a 503 is always handler-level on this surface). `POST /subscribe`
 is a counted resource with a ceiling, and this integration's own leak was filling it.
 
-🪜 **The ceiling's exact value is not measured.** 25 is where this installation stopped, not a number
-read off the firmware, and the records were all one url with 44 datapoints each. Do not treat 25 as
-the limit; treat "subscriptions are finite and leaking them is fatal" as the rule.
+🆕 **The ceiling's exact value is now measured, and 25 was not a coincidence: 25 is the firmware's
+own limit.** See §3f. What survives as the standing rule is unchanged — subscriptions are finite and
+leaking them is fatal — but the headroom is now a number rather than a guess.
 
 **The owner's installation was repaired by hand in the same round**: the 25 orphans were deleted
 (`DELETE /subscriptions/{id}` → 204 on each), after which the unfixed integration's own re-assert
@@ -718,6 +718,67 @@ WebSocket at `/apps/localbus.lp` upgrades (101) over pinned TLS with Basic auth 
 bus traffic — but it speaks group addresses and raw datatype codes, not datapoint UUIDs and
 engineering units, and it is not gated by the Touch export. Right tool for measurement, wrong tool
 for an entity graph that must stay aligned with `/datapoints`.
+
+### 3f. The subscription ceiling, measured: 25 records, counted per record
+
+Measured 2026-11-29 against the live controller under an explicit one-time owner authorisation to
+find the limit (firmware 3.1.0, `apit3` 1.36.3). The installation held exactly **1** record at the
+start — v0.9.2's own, verified by the same read — and probe records were created with a callback url
+on `203.0.113.7` (RFC 5737 TEST-NET-3: an address that belongs to nobody and is on no LAN) so that
+nothing on the owner's network could receive a frame. Every created id was appended to a ledger file
+before the next request, so cleanup could not be lost to a crashed script.
+
+**The limit is 25 concurrent subscription records, and it is hard.** With 24 probes plus the
+integration's own record listed, `GET /subscriptions` reported `meta.collection.total 25` and the
+26th `POST /subscribe` answered the same considered refusal §3e quotes — `503`,
+`"There is too many subscriptions. Free some to unblock"`. Not a soft threshold, not a rate limit:
+the 24th succeeded and the 25th was refused, in both runs below.
+
+🔴 **The cap counts *records*, not subscribed datapoints.** The measurement was run twice with the
+same record count and a 44× difference in breadth:
+
+| probe records | ids per record | datapoint-slots held | refused at |
+|---|---|---|---|
+| 24 (+ the integration's 1) | 1 | 68 | the 25th record |
+| 24 (+ the integration's 1) | 44 (every exported datapoint) | 1056 | the 25th record |
+
+So breadth is free and records are not. Two consequences. First, **the leak of §3e was fatal at the
+25th re-assert on every installation regardless of size** — a one-datapoint house and a 44-datapoint
+house fill the ceiling after the same number of re-asserts, so "it only reached 25 because it has 44
+datapoints" was never a correct reading. Second, there is no reason for this integration to ever
+split a subscription for size: `PUSH_SUBSCRIBE_CHUNK` exists to keep a *body* within what the
+endpoint accepts, and each extra chunk costs one of only 25 records. One record per config entry,
+which is what v0.9.2 holds, is also the cheapest possible shape.
+
+**Freeing a slot unblocks immediately, exactly as the message says.** After the probes were deleted
+(`204` on each) a fresh `POST /subscribe` answered `200` on the first attempt with no delay and no
+restart, and the final state was the single record the round started with — same subscription id, so
+the integration's own subscription was never touched and no re-assert was forced on it. Re-read
+independently about five hours later, after the measuring process had died mid-write-up:
+`meta.collection.total` **1**, that one record carrying the integration's own `/api/webhook/…` path
+and **no** record pointing at the probe address. So the cleanup was complete rather than merely
+reported complete — worth doing as a separate read, because a probe that leaves 24 records behind
+breaks the owner's push channel within half a day and this round's whole point was that nothing
+prunes them.
+
+🪤 **A pile of subscriptions pointing at an unreachable callback is not inert — it degrades the REST
+surface.** With 24 records × 44 datapoints registered against the blackholed probe address, the
+controller's **TLS handshake began timing out** (20 s), and one `DELETE` in the cleanup needed a
+retry before the rest answered 204. The narrow run is the control: 24 records × 1 datapoint against
+the *same* dead address caused no slowdown at all and its 24 deletes all answered first time. So the
+cost scales with subscribed datapoints × undeliverable callbacks, not with record count. **The
+mechanism is not measured and must not be guessed at** — the obvious reading, that subscribing
+triggers an immediate delivery per datapoint, is contradicted by the owner's own installation
+receiving **0** callbacks across a 12.5 h subscription, so something else is paying for those dead
+callbacks. What matters operationally is the rule: never leave a wide subscription pointing at an
+address that does not answer, and treat "the controller got slow" as a possible symptom of exactly
+that. It is also a second, independent reason the §3e leak was harmful: strays left behind by a
+config entry whose callback url has since changed point at a listener that is gone.
+
+🪜 **Still not measured, and not worth a live-house round on its own**: whether the 25 is global or
+per callback url (every record in both runs was this project's or the integration's, so a second
+consumer's share is unknown), and whether a cap exists on ids per subscribe body — it cannot be
+probed on an installation that exports only 44 datapoints, and 44 in one body is accepted.
 
 ## Privacy rules for real data
 

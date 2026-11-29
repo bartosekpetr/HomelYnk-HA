@@ -19,8 +19,11 @@ was delivered 25× with 24 copies unable to verify against the one secret Home A
 25 were registered, answered a considered `503` whose body read *"There is too many subscriptions.
 Free some to unblock"*. So a subscription is a **counted, finite, non-self-healing controller
 resource — the first thing on this page that this integration can exhaust**, and its own leak was
-what exhausted it. The exact ceiling is **not** measured: 25 is where that installation stopped, not
-a number read off the firmware. Drawn into edges 53/53a/53b, the new push-lifecycle block in
+what exhausted it. 🆕 **The ceiling is now measured and 25 was not a coincidence: the firmware allows
+exactly 25 records, counted per record and not per datapoint** (24 probe records of 44 ids each —
+1056 datapoint-slots — were accepted, and the 25th record was refused just as 24 one-id records
+were). So the leak was terminal at the 25th re-assert on an installation of *any* size. Drawn into
+edges 53/53a/53b, the new push-lifecycle block in
 [§4](#4-the-load-bearing-data-path), [§7](#7-failure-attribution) and [§8](#8-confidence).
 
 Three things ride along with it, and each changes how this page should be read rather than what it
@@ -947,8 +950,21 @@ Asymmetries on it, and they are the reason push was down on the one real install
   merely untidy: each one delivers every datapoint under its *own* secret while Home Assistant keeps
   only the newest, so N records mean N× the traffic with (N−1)/N of it unverifiable — and the table
   fills. Measured: 25 records, 44 datapoints each, then a `503` on a body of **one** id.
-- **The ceiling is a controller fact nobody has read off the firmware.** 25 is where one
-  installation stopped. Treat "finite and leaking is fatal" as the rule and do not encode 25.
+- **The ceiling is 25 records, and it counts records rather than datapoints.** 🆕 Measured
+  2026-11-29 (`docs/controller-api.md` §3f): 24 probe records of 44 ids each — 1056
+  datapoint-slots — were accepted and the 25th record refused, exactly as 24 one-id records were.
+  So breadth is free, records are not, and the leak above was terminal at the 25th re-assert on an
+  installation of *any* size. The rule is still "finite and leaking is fatal", and the code still
+  encodes no number: knowing the value is for reasoning about headroom, not for branching on it.
+- 🆕 **A stray subscription pointing at a listener that is gone is not inert — it costs the
+  controller.** With 24 records × 44 datapoints registered against a blackholed address, that
+  controller's **TLS handshake began timing out** and one `DELETE` needed a retry; the control run,
+  24 records × 1 datapoint against the same dead address, cost nothing measurable. So the price
+  tracks subscribed datapoints × undeliverable callbacks, not record count. The mechanism is **not**
+  measured and must not be guessed — the obvious reading is contradicted by a 12.5 h subscription
+  delivering 0 callbacks — but it is a second, independent reason the leak was harmful, since a
+  stray from an entry whose webhook path has changed points at nothing. Read "the controller got
+  slow" as a possible symptom of exactly this.
 - **A refused subscribe is the only place the controller explains itself in prose.** `503` names a
   layer; `"There is too many subscriptions. Free some to unblock"` names the fault. The client
   discarded that body for two days of hypothesis-ranking, which is why `api.py` now keeps it and
@@ -1231,7 +1247,7 @@ controller.
 | `POST /subscribe` + `DELETE /subscriptions/{id}` work, and a plain `http://` callback is accepted and genuinely delivered | **measured** | same round. The spec says the callback `url` must be HTTPS; the controller stores the scheme intact and delivers to it anyway — which is what makes push reachable for an ordinary HA install, at the price of values and signature crossing the LAN in clear text. `DELETE` → 204, proven by re-driving the bus and recording silence |
 | A `200` from `POST /subscribe` carries **datapoint** rows, not a subscription object, and the new subscription's id is only in `data[n].relationships.datapointSubscription.links.related` | **measured 2026-11-28/29**, against the owner's own controller with the exact body the integration sends | 🪤 This row replaces a sentence in this document's own ancestor that said "200 with the subscription object" — read off the specification, never off a response. That sentence is where both of `ba9414e`'s defects came from, because the unit-test fixtures were written from it: `subscription_id_from_response` returned `data[0].id`, which on this firmware is a **datapoint** id. The code now prefers a row that says `type: "subscription"` (the spec's shape) and falls back to the relationship link (the measured one), so it serves either firmware and guesses on neither |
 | A listed subscription reports its callback url in **`attributes`**; its `meta` carries only `{"type": "subscribe.datapoint"}` | **measured 2026-11-28** | same round, off `GET /subscriptions`. `callback_path_matches` read `meta.url`, got nothing for every record, and — because an unidentifiable record is deliberately left alone rather than deleted on a guess — made orphan reconciliation a **silent no-op** for the whole life of the feature. `attributes` is now read first and `meta` kept as the fallback |
-| Subscriptions are a **counted, finite controller resource**, the controller never prunes them, and a full table answers `503` with its reason in the body | **measured 2026-11-29** | driven against the live controller while 25 leaked records were registered: a body of **one** datapoint id was refused `503` with `{"errors":[{"detail":"There is too many subscriptions. Free some to unblock","title":"Blocket due consumed resources","status":503}]}`. Two things that follow and are *also* measured rather than reasoned: a one-id body is refused exactly as a 44-id body is (so the ceiling counts **records**, not datapoints), and an unauthenticated `POST /subscribe` answers 401, so authentication precedes this handler and a 503 on this surface is always handler-level rather than a component being down. 🪤 An earlier note read the count dropping 25 → 1 as the firmware tidying up; it was this project deleting 24 by hand. **Nothing about the leak self-heals on the controller.** ⚪ The ceiling's **value** is not measured: 25 is where one installation stopped, not a number read off the firmware — do not encode it |
+| Subscriptions are a **counted, finite controller resource**, the controller never prunes them, and a full table answers `503` with its reason in the body | **measured 2026-11-29** | driven against the live controller while 25 leaked records were registered: a body of **one** datapoint id was refused `503` with `{"errors":[{"detail":"There is too many subscriptions. Free some to unblock","title":"Blocket due consumed resources","status":503}]}`. Two things that follow and are *also* measured rather than reasoned: a one-id body is refused exactly as a 44-id body is (so the ceiling counts **records**, not datapoints), and an unauthenticated `POST /subscribe` answers 401, so authentication precedes this handler and a 503 on this surface is always handler-level rather than a component being down. 🪤 An earlier note read the count dropping 25 → 1 as the firmware tidying up; it was this project deleting 24 by hand. **Nothing about the leak self-heals on the controller.** 🆕 The ceiling's **value** is now measured too (§3f, 2026-11-29): **25 records**, counted per record and not per datapoint — 24 records × 44 ids were accepted and the 25th refused, identically to 24 records × 1 id. Still do not encode it; what it buys is the knowledge that the leak was terminal at the 25th re-assert on any installation, however few datapoints it exports |
 | A re-subscribe for the same url **duplicates** rather than replaces | **measured 2026-11-29** | 25 records for one callback path proves it. This was on the "never probed" list and is now off it; the code depended on neither answer (a re-assert deletes before it creates) and still does, but the consequence of a *failed* delete is now known to be cumulative rather than idempotent |
 | `attributes.timestamp` on a datapoint row is the **time of the read**, not the time the value last changed | **measured 2026-11-29** | all 44 rows came back stamped within a second of the request. So it can never be used to detect a stale value or a frozen export — which is the one use anybody would reach for it for |
 | The callback payload reuses the existing decoder: JSON:API, one datapoint per POST, `value` **always a string**, same engineering units as `GET /datapoints`, `timestamp` real ISO-8601 UTC | **measured** | same round. The subscription silently includes the two automation-trigger virtuals, so a consumer must filter inbound by datapoint id |
@@ -1272,15 +1288,17 @@ controller.
   `DELETE` has now been seen answering 204 with a correctly extracted id, driven by hand). What to
   ask for when a callback first lands: the **Push** sensor's state, `callbacks_received`,
   `callbacks_rejected`, and whether entity state tracks the bus between backstop polls.
-- **How many subscriptions the controller actually allows.** That there is a ceiling, and that a
-  full table answers `503` and says so, are measured; the number is not. 25 is where one
-  installation stopped, with 44 datapoints in each record, and nothing distinguishes a limit on
-  records from a limit on record×datapoint pairs. Deliberately not probed further: establishing it
-  means filling a live house's controller on purpose. The code encodes no number and must not start.
-- Whether there is any cap on **datapoints per subscribe body**. Unmeasured and separate from the
-  ceiling above — a 44-id body and a 1-id body were refused identically when the table was full,
-  which says nothing about a large body on an empty one. The code depends on no answer: the whole
-  set goes in one request and `PUSH_SUBSCRIBE_CHUNK` batching is the fallback, not a prediction.
+- Whether the **25** is global or **per callback url**. The ceiling's value left this list on
+  2026-11-29 (§3f: 25 records, counted per record) but its scope did not: every record in both runs
+  belonged to this project or to the integration, so what a second consumer of the same controller
+  would get is unknown. It changes no code — one record per entry is already the cheapest shape —
+  and it only matters to somebody running a second subscriber alongside Home Assistant.
+- Whether there is any cap on **datapoints per subscribe body**. Still unmeasured and separate from
+  the ceiling: 44 ids in one body are accepted, but 44 is every datapoint this installation exports,
+  so there is no way to ask the question from here. The code depends on no answer: the whole set goes
+  in one request and `PUSH_SUBSCRIBE_CHUNK` batching is the fallback, not a prediction. 🪤 Do not
+  reach for that batching to be safe — §3f measured that each extra record costs one of only 25
+  slots, so splitting a body for size trades a cheap unknown for a measured scarcity.
   🆕 Two items left this list on 2026-11-29 and are now in the edge table: a re-subscribe
   **duplicates** rather than replaces, and `attributes.timestamp` is the time of the read. A third
   left it on 2026-11-25 — what a subscription does across a **controller reboot** — and is measured

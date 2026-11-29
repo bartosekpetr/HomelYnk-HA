@@ -191,18 +191,29 @@ Worth knowing:
   polling goes back to full speed: that is the safety net doing its job, not a fault, and it returns
   to `live` by itself. A **power cut** can additionally lose a subscription registered in the
   preceding half hour — Home Assistant notices within a few minutes and registers a new one.
-- 🧪 **This is new, and the first installation it ran on could not register the subscription.** The
-  protocol was measured against a real controller and the parts that can be tested here are tested,
-  but no Home Assistant has yet received a real callback. On the one installation reported so far
-  the controller answered the registration request with a **server error**, so push never started
-  and the integration polled exactly as it did before — which is the safety net working, and is why
-  nothing looked broken. Polling is unaffected either way, so there is nothing you need to do about
-  this; if you would rather not have it try at all, turn *Instant updates* off under **Configure**.
+- 🧪 **This is still new. Registration now works; a delivered message has not yet been seen in a
+  real Home Assistant.** The protocol was measured against a real controller and everything that can
+  be tested here is tested. On the first installation it ran on, versions before 0.9.2 could not
+  register at all — the cause is known and is described below — and since 0.9.2 the subscription
+  registers on the first attempt for every exported datapoint. What has not happened yet is a value
+  actually changing on that installation, so the final step of the chain is unwitnessed. Polling is
+  unaffected either way, so there is nothing you need to do; if you would rather it not try at all,
+  turn *Instant updates* off under **Configure**.
 
-  If your **Push** sensor reads `failed`, the `reason` attribute now names the HTTP status the
-  controller gave (for example `WiserKnxServerError (HTTP 500)`) rather than just the kind of
-  failure. Please [open an issue](https://github.com/bartosekpetr/HomelYnk-HA/issues) with the
-  sensor's state and attributes — that status is the piece that identifies the cause.
+  **If you ran an earlier version, it left subscriptions behind on your controller.** Before 0.9.2
+  the integration could not delete its own subscription — it recorded the wrong identifier — so each
+  restart or reconfigure registered another one. The controller allows **25** and then refuses every
+  further request, which on a typical installation took about half a day; after that push stayed
+  down until the records were cleared. **0.9.2 clears them itself** before registering, so updating
+  is all that is needed — no clean-up on the controller, and nothing of yours is deleted. Measured
+  on an affected installation: the sensor went from `failed` to registered immediately after the
+  update, and the controller has held exactly one record since.
+
+  If your **Push** sensor reads `failed`, the `reason` attribute names what the controller said —
+  its own explanation where it gives one, otherwise the HTTP status (for example
+  `WiserKnxServerError (HTTP 503)`). Please
+  [open an issue](https://github.com/bartosekpetr/HomelYnk-HA/issues) with the sensor's state and
+  attributes; that reason is the piece that identifies the cause.
 
 ---
 
