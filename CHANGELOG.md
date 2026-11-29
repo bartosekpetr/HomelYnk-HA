@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- **A leftover device can now be deleted.** Deleting a widget, or recreating one
+  instead of editing it, leaves its device behind in Home Assistant for good —
+  nothing here removes a device or an entity on its own, because a channel
+  missing from a poll is a failed read and not a deletion. Deleting the stale
+  entities never removed their device either, so empty devices accumulated with
+  no way out of the registry. The device page now offers **Delete device** for
+  exactly those: a device whose function the controller has stopped publishing.
+  A device that is live refuses, the controller device refuses, and while the
+  controller is unreachable or has not been read yet nothing is offered at all
+  rather than everything. Nothing is ever deleted automatically; the button is
+  yours to press.
+
 ## 0.9.2 - 2026-11-29
 
 A push fix, and the only one that matters: without it the channel breaks itself

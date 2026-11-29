@@ -4,8 +4,13 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from custom_components.wiser_for_knx import async_migrate_entry
+from custom_components.wiser_for_knx import (
+    async_migrate_entry,
+    async_remove_config_entry_device,
+)
 from custom_components.wiser_for_knx.identity import (
+    device_is_removable,
+    function_id_from_identifiers,
     normalize_mac,
     stable_id_from_device_info,
     stable_id_from_legacy,
@@ -78,3 +83,71 @@ def test_migrate_refuses_future_version():
         asyncio.run(async_migrate_entry(_hass([]), _entry("e1", None, version=4)))
         is False
     )
+
+
+DOMAIN = "wiser_for_knx"
+LIVE = "f-live"
+GONE = "f-gone"
+
+
+def _ident(value, domain=DOMAIN):
+    return {(domain, value)}
+
+
+def test_function_id_is_read_off_the_identifier_suffix():
+    assert function_id_from_identifiers(_ident("e1_f-live"), DOMAIN, "e1") == "f-live"
+    # The controller device carries the bare entry id, so it answers None.
+    assert function_id_from_identifiers(_ident("e1"), DOMAIN, "e1") is None
+    # A trailing underscore with nothing after it is not a function id.
+    assert function_id_from_identifiers(_ident("e1_"), DOMAIN, "e1") is None
+    # Another integration's identifier on the same device is not ours to read.
+    assert function_id_from_identifiers(_ident("e1_f-live", "knx"), DOMAIN, "e1") is None
+    # An identifier belonging to a different entry of this integration.
+    assert function_id_from_identifiers(_ident("e2_f-live"), DOMAIN, "e1") is None
+
+
+def test_only_a_device_whose_function_is_gone_may_be_deleted():
+    assert device_is_removable(_ident(f"e1_{GONE}"), DOMAIN, "e1", {LIVE}) is True
+    assert device_is_removable(_ident(f"e1_{LIVE}"), DOMAIN, "e1", {LIVE}) is False
+
+
+def test_an_empty_export_permits_nothing():
+    """A cold or failed poll knows no ids; answering True would offer the lot."""
+    assert device_is_removable(_ident(f"e1_{GONE}"), DOMAIN, "e1", set()) is False
+
+
+def test_the_controller_device_is_never_removable():
+    assert device_is_removable(_ident("e1"), DOMAIN, "e1", {LIVE}) is False
+
+
+def _hass_with(data):
+    coordinator = SimpleNamespace(data=data)
+    return SimpleNamespace(data={DOMAIN: {"e1": coordinator}})
+
+
+def _device(value):
+    return SimpleNamespace(identifiers=_ident(value))
+
+
+def test_the_hook_reads_the_exported_functions_from_the_coordinator():
+    hass = _hass_with({"functions": {LIVE: {}}})
+    entry = SimpleNamespace(entry_id="e1")
+    assert (
+        asyncio.run(async_remove_config_entry_device(hass, entry, _device(f"e1_{GONE}")))
+        is True
+    )
+    assert (
+        asyncio.run(async_remove_config_entry_device(hass, entry, _device(f"e1_{LIVE}")))
+        is False
+    )
+
+
+def test_the_hook_refuses_when_there_is_no_data_to_judge_by():
+    entry = SimpleNamespace(entry_id="e1")
+    device = _device(f"e1_{GONE}")
+    # A poll that has never succeeded.
+    assert asyncio.run(async_remove_config_entry_device(_hass_with(None), entry, device)) is False
+    # An entry whose coordinator is not in hass.data at all (mid-unload).
+    hass = SimpleNamespace(data={DOMAIN: {}})
+    assert asyncio.run(async_remove_config_entry_device(hass, entry, device)) is False
+    assert asyncio.run(async_remove_config_entry_device(SimpleNamespace(data={}), entry, device)) is False

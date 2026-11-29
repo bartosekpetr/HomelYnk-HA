@@ -317,10 +317,16 @@ distinction is worth knowing before you rename anything:
   widget, or **recreating one instead of editing it**, makes the controller publish new channel
   ids, and the entities built from the old ones are left behind — permanently unavailable, under
   the names they had at the time. That is the price of never deleting an entity on a failed read.
-  They are safe to remove: open the entity and use **Delete**, or delete the device if the whole
-  widget went. The diagnostics file lists them for you under `review` → `no_longer_exported`, so
-  you do not have to guess which unavailable entity is stale and which is a channel that will
-  come back.
+  They are safe to remove: open the entity and use **Delete**. The diagnostics file lists them for
+  you under `review` → `no_longer_exported`, so you do not have to guess which unavailable entity
+  is stale and which is a channel that will come back.
+- **A device with no entities left in it.** Deleting the stale entities does not remove their
+  device, so a widget that is gone leaves an empty device behind. Open it and use **Delete device**
+  (⋮ menu, bottom of the device page). That button is offered **only** while the controller is
+  publishing an export *and* has stopped publishing that device's function — a device whose
+  function is live, and the controller device itself, refuse to be deleted, so you cannot remove a
+  working device by mistake. If the controller is unreachable or has not been read yet, nothing is
+  offered at all rather than everything. Deleting a device deletes its remaining entities with it.
 
 To report any of this: **Settings** → **Devices & services** → **Wiser for KNX** → the ⋮ menu →
 **Download diagnostics**, and attach the file to an issue. It lists every exported function and

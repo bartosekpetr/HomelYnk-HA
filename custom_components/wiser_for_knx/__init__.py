@@ -46,7 +46,7 @@ from .const import (
 )
 from .coordinator import WiserKnxDataUpdateCoordinator, WiserKnxHealthCoordinator
 from .entity import controller_device_info
-from .identity import stable_id_from_legacy
+from .identity import device_is_removable, stable_id_from_legacy
 from .push import WiserKnxPushManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -304,6 +304,31 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.services.async_remove(DOMAIN, SERVICE_CREATE_BACKUP)
 
     return unload_ok
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow deleting a device whose function the controller no longer exports.
+
+    Defining this is what puts Home Assistant's **Delete** button on a device page at
+    all. It is the only way a leftover device ever leaves the registry: nothing in this
+    integration removes an entity or a device on its own, because a datapoint missing
+    from a poll is a failed read and not a deletion (see AGENTS.md §1). Deleting a
+    widget, or recreating one instead of editing it, therefore leaves its device and
+    entities behind for good, and this hands that cleanup to the user.
+
+    The decision itself is `identity.device_is_removable`, which refuses whenever the
+    exported set is empty - a cold or failed poll knows no function ids, and permitting
+    removal there would offer to delete the whole installation - and refuses the
+    controller device, whose removal is deleting the config entry.
+    """
+    coordinator: WiserKnxDataUpdateCoordinator | None = hass.data.get(DOMAIN, {}).get(
+        entry.entry_id
+    )
+    data = coordinator.data if coordinator else None
+    exported = set((data or {}).get("functions") or ())
+    return device_is_removable(device.identifiers, DOMAIN, entry.entry_id, exported)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

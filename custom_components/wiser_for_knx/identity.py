@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Iterable
 from typing import Any
 
 LEGACY_PREFIX = "wiser_knx_"
@@ -43,3 +44,46 @@ def stable_id_from_legacy(unique_id: str | None) -> str | None:
     if not unique_id:
         return None
     return normalize_mac(unique_id.removeprefix(LEGACY_PREFIX))
+
+
+def function_id_from_identifiers(
+    identifiers: Iterable[tuple[str, str]], domain: str, entry_id: str
+) -> str | None:
+    """Return the function id a device's identifiers name, or None for the controller.
+
+    `entity.py` keys a function device ``(DOMAIN, f"{entry_id}_{function_id}")`` and the
+    controller device ``(DOMAIN, entry_id)``, so the controller answers None here and is
+    told apart from a function by the absence of the suffix rather than by its name.
+    """
+    prefix = f"{entry_id}_"
+    for ident_domain, value in identifiers:
+        if ident_domain != domain or not isinstance(value, str):
+            continue
+        if value.startswith(prefix) and len(value) > len(prefix):
+            return value[len(prefix) :]
+    return None
+
+
+def device_is_removable(
+    identifiers: Iterable[tuple[str, str]],
+    domain: str,
+    entry_id: str,
+    exported_function_ids: Collection[str],
+) -> bool:
+    """Whether the user may delete this device: its function is no longer exported.
+
+    Deleting a widget, or recreating one instead of editing it, leaves a device behind
+    whose function the controller has stopped publishing. Nothing here removes it on its
+    own - a datapoint missing from a poll is a failed read, not a deletion - so this
+    answers Home Assistant's "may the user delete this device?" question and nothing more.
+
+    Two refusals matter more than the permission. An empty exported set is **not**
+    evidence that everything is gone: a cold or failed poll knows no ids at all, and
+    answering True there would offer to delete every device on the installation. And the
+    controller device itself is never removable - deleting the config entry is how that
+    goes.
+    """
+    if not exported_function_ids:
+        return False
+    function_id = function_id_from_identifiers(identifiers, domain, entry_id)
+    return function_id is not None and function_id not in exported_function_ids
