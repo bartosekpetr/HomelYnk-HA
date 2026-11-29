@@ -77,9 +77,10 @@ A datapoint's `meta["@type"]` carries **two** tags: a `dic:dpa.<archetype>` and 
 `urn:knx:dpt.<type>`. The datapoint *type* is ambiguous — `dpt.scaling` is a dimmer's
 brightness, a shutter's position, a battery level, a fan speed and a valve drive's
 heating demand — but the **archetype says which Touch slot the datapoint came from**,
-which the API exposes nowhere else. Measured across all 47 widget types in
-`widget-api-matrix.json`; `datapoints.py::DPA_ROLES` is the table, with the slot in a
-comment on every row. The load-bearing examples:
+which the API exposes nowhere else. Measured across all **49** widget types in
+`widget-api-matrix.json` (47 until it was regenerated on 2026-11-22);
+`datapoints.py::DPA_ROLES` is the table, with the slot in a comment on every row.
+The load-bearing examples:
 
 | archetype | slot | note |
 |---|---|---|
@@ -95,6 +96,102 @@ So classification needs no title heuristics at all: titles are user-defined KNX 
 object names (in the installer's own language, and mojibake-prone over other surfaces),
 i.e. display text. The integration keeps title matching only as a last-resort fallback
 for a function whose URN is unknown.
+
+#### The charger and energy block, and why half of it is deliberately untyped
+
+The matrix was regenerated on 2026-11-22 and grew from 47 widget types and 70
+archetypes to **49 and 80**. The ten new archetypes are one contiguous block,
+`dpa.65531.51`–`.60`, contributed by two widget types measured in a scratch
+object bank and cross-checked against each widget's own shipped `apit3.lua`
+export contract:
+
+| widget | function URN | slots |
+|---|---|---|
+| `se-charger` | `fct.powerCharger` | active power, energy consumption, last consumed, status, **remote command** (the one writable slot), transaction time, modbus status, charging start/stop |
+| `se-energy` | `fct.power` + `fct.schneider.power.equipment.grid` | active power, energy consumption, energy production, device status, battery state (which reuses `dpa.65533.51`) |
+
+Their datapoint types — `dpt.power`, `dpt.energy`, `dpt.duration`, `dpt.epoch`,
+`dpt.chargerState`, `dpt.chargerCommand` — are **Schneider extensions, not
+standard KNX DPTs, and none carries a subtype**. So `DPA_ROLES` holds **75 rows
+against 80 measured archetypes**, and the gap is intentional:
+
+- **Typed** (`.51` power; `.52`, `.54`, `.55` energy; `.58` duration): a parsed
+  number with long-term statistics and **no unit**. Wh and kWh, and seconds and
+  minutes, cannot be told apart — and the `fct.power` scaling rule below means a
+  unit read off the payload would not pin the scale anyway.
+- **Untyped on purpose**: `.53` (a status bool whose polarity was never driven on
+  a bus — and its one measured sibling `dpt.deviceStatus` is *inverted*, so a
+  connectivity class could report "Disconnected" on a healthy charger); `.56`
+  (already reports its published member verbatim); `.57` (the writable command,
+  which `plan.datapoint_platform` already turns into a `select` from its enum);
+  and `.59`/`.60` (a timestamp needs an epoch base and a unit, and the only
+  measured value was `0`, which pins neither — a wrong timestamp class makes the
+  entity unavailable rather than merely unhelpful).
+
+Every one of those reasons is repeated in a comment in `datapoints.py`. **Do not
+close the gap without a new measurement**; the sum to check on a future round is
+75 mapped + 5 reasoned omissions = 80, not equality.
+
+#### 🔴 `fct.power` scales by the group object's free-text `units`
+
+Measured 2026-11-27 and **corrected 2026-11-28**, and it is the one conversion
+this API cannot tell you about. The controller derives an exponent from the group
+object's `units` text (`w`, `kw`, `kwh`, `mwh`, …) and publishes the **base**
+unit, so a DPT 13.013 object whose `units` reads `kWh` publishes a raw `7` as
+**`7000`** with `attributes.unit` of `Wh`.
+
+The A/B that matters: on one object, one bus value and one datapoint id, with
+nothing changed but that free text, the published value moved `7000` → `7` while
+**`attributes.unit` stayed `Wh`** — as did the datapoint `id` and its `@type`.
+So reading the published unit is **necessary but not sufficient**: deriving a
+unit from the DPT is wrong (13.013 is natively kWh and is published as Wh), and
+**no field in the payload moves when the scale moves.**
+
+Consequences for this integration, all of them "do not":
+
+- Never derive an energy unit from the datapoint type.
+- **Never add a 1000× correction.** There is nothing in the payload to key it on,
+  and the multiplier is not a property of the function, the widget or the DPT —
+  it is a text field the controller's own energy app rewrites.
+- Treat an unexplained 1000× step in a `dpt.energy` reading as a units edit, not
+  a device fault.
+- A rig that writes a raw value and compares it to the published number will
+  report a working read path as broken — the same trap as `dpt.scaling`, three
+  orders of magnitude louder.
+
+🚩 From the same round, and it affects polling rather than units: on teardown the
+datapoints were withdrawn **~30 s before their function was**, so a `fct.power`
+function can briefly serve **zero** datapoints. That is the mirror image of the
+publish order (a function appears before its datapoints) and needs no handling —
+a zero-datapoint function correctly produces no entity.
+
+#### A measured room temperature belongs on `se-co2-humidity`, not `se-gauge`
+
+Re-measured 2026-11-28 on a live controller, with the control arm that had been
+missing. An `se-co2-humidity` with **only its `temperature-value` object bound**
+exports a properly typed temperature; the firmware catalogue's `requiredForApp`
+list of all three slots is too strict and describes the Touch editor rather than
+the export gate.
+
+| arm | widget | function `@type` | datapoint | unit | 21.5 on the bus |
+|---|---|---|---|---|---|
+| **A** | `se-co2-humidity`, temperature only | `fct.airQuality` | `dpt.valueTemp` | **`C`** | `21.5` |
+| B | `se-co2-humidity`, all three | `fct.airQuality` | `dpt.airQuality` / `dpt.humidity` / `dpt.valueTemp` | ppm / % / C | `21.5` |
+| **C** | `se-gauge`, same object, **with** `min`/`max`/`decimals` | `fct.gauge` **+** `fct.schneider.generic` | **`dpt.generic`** | **empty** | `21.5` |
+
+Arm C is the decisive one: configuring the gauge fixes its dial and its `NaN`,
+and the datapoint is *still* generic with no unit. **The gauge cannot carry a
+quantity.** Arm A, fed through this integration, yields exactly one sensor with
+`ROLE_TEMPERATURE` — °C, a temperature device class and long-term statistics —
+with no code change (verified against `plan_entities` on 2026-11-29). So a
+temperature tile showing a bare number is a **widget-choice** fix on the
+controller, not a gap here, and it is the only route that does not require
+typing `dpa.417.65`, which must stay generic because that slot takes any DPT.
+
+An `se-gauge` also exports **two** function types at once, `fct.gauge` *and*
+`fct.schneider.<device>` — earlier records said "generic only". Gauge typing
+reads the whole URN from a list and is order-independent, so this changes
+nothing in `FCT_GAUGE_ROLES`.
 
 ### Findings from the 2026-11 probing rounds
 

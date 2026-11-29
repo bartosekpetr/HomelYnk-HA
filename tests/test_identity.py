@@ -101,7 +101,9 @@ def test_function_id_is_read_off_the_identifier_suffix():
     # A trailing underscore with nothing after it is not a function id.
     assert function_id_from_identifiers(_ident("e1_"), DOMAIN, "e1") is None
     # Another integration's identifier on the same device is not ours to read.
-    assert function_id_from_identifiers(_ident("e1_f-live", "knx"), DOMAIN, "e1") is None
+    assert (
+        function_id_from_identifiers(_ident("e1_f-live", "knx"), DOMAIN, "e1") is None
+    )
     # An identifier belonging to a different entry of this integration.
     assert function_id_from_identifiers(_ident("e2_f-live"), DOMAIN, "e1") is None
 
@@ -133,11 +135,15 @@ def test_the_hook_reads_the_exported_functions_from_the_coordinator():
     hass = _hass_with({"functions": {LIVE: {}}})
     entry = SimpleNamespace(entry_id="e1")
     assert (
-        asyncio.run(async_remove_config_entry_device(hass, entry, _device(f"e1_{GONE}")))
+        asyncio.run(
+            async_remove_config_entry_device(hass, entry, _device(f"e1_{GONE}"))
+        )
         is True
     )
     assert (
-        asyncio.run(async_remove_config_entry_device(hass, entry, _device(f"e1_{LIVE}")))
+        asyncio.run(
+            async_remove_config_entry_device(hass, entry, _device(f"e1_{LIVE}"))
+        )
         is False
     )
 
@@ -146,8 +152,16 @@ def test_the_hook_refuses_when_there_is_no_data_to_judge_by():
     entry = SimpleNamespace(entry_id="e1")
     device = _device(f"e1_{GONE}")
     # A poll that has never succeeded.
-    assert asyncio.run(async_remove_config_entry_device(_hass_with(None), entry, device)) is False
+    assert (
+        asyncio.run(async_remove_config_entry_device(_hass_with(None), entry, device))
+        is False
+    )
     # An entry whose coordinator is not in hass.data at all (mid-unload).
     hass = SimpleNamespace(data={DOMAIN: {}})
     assert asyncio.run(async_remove_config_entry_device(hass, entry, device)) is False
-    assert asyncio.run(async_remove_config_entry_device(SimpleNamespace(data={}), entry, device)) is False
+    assert (
+        asyncio.run(
+            async_remove_config_entry_device(SimpleNamespace(data={}), entry, device)
+        )
+        is False
+    )

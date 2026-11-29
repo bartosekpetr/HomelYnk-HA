@@ -396,3 +396,81 @@ def test_a_gauge_named_after_a_device_type_is_still_one_sensor():
     plan = plan_entities(_gauge("urn:knx:fct.schneider.device.Temperature"))
     assert list(plan) == [PLATFORM_SENSOR]
     assert plan[PLATFORM_SENSOR][0]["role"] == "value"
+
+
+def test_a_charger_function_becomes_its_nine_datapoint_entities():
+    """`se-charger`, measured 2026-11-22: one writable slot and eight readings.
+
+    Nothing here is a composite - `fct.powerCharger` classifies as `sensor` and
+    the only writable datapoint is an enum command - so every slot gets its own
+    entity. The command reaching `select` is what makes the widget controllable
+    at all, and the two `dpt.epoch` slots stay plain sensors on purpose.
+    """
+    functions = _func(
+        "charger",
+        ["urn:knx:fct.powerCharger"],
+        _dp("power", "dic:dpa.65531.51", "urn:knx:dpt.power", value="0"),
+        _dp("consumed", "dic:dpa.65531.52", "urn:knx:dpt.energy", value="0"),
+        _dp("last", "dic:dpa.65531.55", "urn:knx:dpt.energy", value="0"),
+        _dp("state", "dic:dpa.65531.56", "urn:knx:dpt.chargerState", value="Init"),
+        _dp(
+            "command",
+            "dic:dpa.65531.57",
+            "urn:knx:dpt.chargerCommand",
+            writable=True,
+            enum=["Confirmation", "Start"],
+            value="Confirmation",
+        ),
+        _dp("duration", "dic:dpa.65531.58", "urn:knx:dpt.duration", value="0"),
+        _dp("modbus", "dic:dpa.65531.53", "urn:knx:dpt.bool", value="false"),
+        _dp("start", "dic:dpa.65531.59", "urn:knx:dpt.epoch", value="0"),
+        _dp("stop", "dic:dpa.65531.60", "urn:knx:dpt.epoch", value="0"),
+    )
+
+    plan = plan_entities(functions)
+
+    assert [spec["datapoint_id"] for spec in plan[PLATFORM_SELECT]] == ["command"]
+    assert [spec["datapoint_id"] for spec in plan[PLATFORM_BINARY_SENSOR]] == ["modbus"]
+    assert sorted(spec["datapoint_id"] for spec in plan[PLATFORM_SENSOR]) == [
+        "consumed",
+        "duration",
+        "last",
+        "power",
+        "start",
+        "state",
+        "stop",
+    ]
+    for platform in (PLATFORM_LIGHT, PLATFORM_SWITCH, PLATFORM_CLIMATE):
+        assert plan.get(platform) is None
+
+
+def test_an_energy_function_becomes_five_readings_and_no_composite():
+    """`se-energy`, measured 2026-11-22: five read-only slots, nothing writable.
+
+    Its battery slot reuses `dpa.65533.51`, so it keeps the battery level role
+    it has everywhere else rather than gaining an energy-specific one.
+    """
+    functions = _func(
+        "energy",
+        [
+            "urn:knx:fct.power",
+            "urn:knx:fct.schneider.power.equipment.grid",
+        ],
+        _dp("power", "dic:dpa.65531.51", "urn:knx:dpt.power", value="0"),
+        _dp("consumed", "dic:dpa.65531.52", "urn:knx:dpt.energy", value="0"),
+        _dp("produced", "dic:dpa.65531.54", "urn:knx:dpt.energy", value="0"),
+        _dp("status", "dic:dpa.65531.53", "urn:knx:dpt.bool", value="false"),
+        _dp("battery", "dic:dpa.65533.51", "urn:knx:dpt.scaling", value="0"),
+    )
+
+    plan = plan_entities(functions)
+
+    assert sorted(spec["datapoint_id"] for spec in plan[PLATFORM_SENSOR]) == [
+        "battery",
+        "consumed",
+        "power",
+        "produced",
+    ]
+    assert [spec["datapoint_id"] for spec in plan[PLATFORM_BINARY_SENSOR]] == ["status"]
+    assert plan.get(PLATFORM_SELECT) is None
+    assert plan.get(PLATFORM_NUMBER) is None

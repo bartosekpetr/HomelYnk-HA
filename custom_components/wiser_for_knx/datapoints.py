@@ -169,6 +169,39 @@ DPA_ROLES: dict[str, str] = {
     "dic:dpa.344.51": ROLE_DEW_POINT_ALARM,  # dev-point-alarm-status
     "dic:dpa.1010.54": ROLE_SCENE,  # scene
     "dic:dpa.417.65": ROLE_VALUE,  # gauge-object, info text
+    # --- se-charger and se-energy, the dpa.65531.* block ------------------
+    # Measured 2026-11-22 (matrix tag `wlab`): both widgets built in a scratch
+    # object bank, polled on the 3rd Party API and removed, cross-checked
+    # against each widget's own shipped `apit3.lua` export contract. The two
+    # widgets share .51/.52/.53; `se-energy`'s battery slot reuses
+    # `dpa.65533.51` above. Functions are `fct.powerCharger` and `fct.power`.
+    #
+    # Their DPTs - `dpt.power`, `dpt.energy`, `dpt.duration`, `dpt.epoch`,
+    # `dpt.chargerState`, `dpt.chargerCommand` - are Schneider extensions, not
+    # standard KNX DPTs, and none of them carries a subtype. So a quantity here
+    # gets a number and statistics but NO unit: Wh and kWh (and s and min)
+    # cannot be told apart, exactly as for the untyped gauge quantities below.
+    "dic:dpa.65531.51": ROLE_POWER,  # object-active-power (both widgets)
+    "dic:dpa.65531.52": ROLE_MEASUREMENT,  # object-energy-consumption (both)
+    "dic:dpa.65531.54": ROLE_MEASUREMENT,  # object-energy-production
+    "dic:dpa.65531.55": ROLE_MEASUREMENT,  # object-last-consumed
+    "dic:dpa.65531.58": ROLE_MEASUREMENT,  # object-transaction-time
+    # Five archetypes in this block are deliberately left out, because the
+    # measurement does not support an answer better than the one they already
+    # get. Do not add them without a new measurement:
+    #   .53 object-modbus-status / object-device-status (`dpt.bool`) - a status
+    #       bool whose polarity was never driven. The one measured sibling is
+    #       inverted (`dpt.deviceStatus` publishes `online` as raw 00), so a
+    #       CONNECTIVITY class could read "Disconnected" on a healthy charger.
+    #   .56 object-status (`dpt.chargerState`) - reports a published member
+    #       verbatim already; ROLE_VALUE here would wrongly open the gauge
+    #       refinement path in `_in_function`.
+    #   .57 object-remote-command (`dpt.chargerCommand`) - the one writable
+    #       slot, and `plan.datapoint_platform` already makes it a `select`.
+    #   .59/.60 object-charging-start / -stop (`dpt.epoch`) - a timestamp needs
+    #       an epoch base and a unit, and the only measured value was `0` on a
+    #       scratch widget, which pins neither. A wrong TIMESTAMP class makes
+    #       the entity unavailable rather than merely unhelpful.
 }
 
 # Datapoint type -> role, used when the archetype is unknown (a firmware the matrix

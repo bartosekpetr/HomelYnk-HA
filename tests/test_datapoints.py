@@ -71,10 +71,46 @@ def _dp(dpa, dpt, **kwargs):
         ("dic:dpa.901.51", "urn:knx:dpt.power", ROLE_POWER),
         ("dic:dpa.810.51", "urn:knx:dpt.bool", ROLE_ALARM),
         ("dic:dpa.1010.54", "urn:knx:dpt.sceneControl", ROLE_SCENE),
+        # se-charger / se-energy, measured 2026-11-22
+        ("dic:dpa.65531.51", "urn:knx:dpt.power", ROLE_POWER),
+        ("dic:dpa.65531.52", "urn:knx:dpt.energy", ROLE_MEASUREMENT),
+        ("dic:dpa.65531.54", "urn:knx:dpt.energy", ROLE_MEASUREMENT),
+        ("dic:dpa.65531.55", "urn:knx:dpt.energy", ROLE_MEASUREMENT),
+        ("dic:dpa.65531.58", "urn:knx:dpt.duration", ROLE_MEASUREMENT),
     ],
 )
 def test_measured_archetypes_identify_the_slot(dpa, dpt, role):
     assert datapoint_role(_dp(dpa, dpt)) == role
+
+
+@pytest.mark.parametrize(
+    ("dpa", "dpt"),
+    [
+        ("dic:dpa.65531.56", "urn:knx:dpt.chargerState"),
+        ("dic:dpa.65531.57", "urn:knx:dpt.chargerCommand"),
+        ("dic:dpa.65531.59", "urn:knx:dpt.epoch"),
+        ("dic:dpa.65531.60", "urn:knx:dpt.epoch"),
+    ],
+)
+def test_the_charger_slots_without_a_measured_answer_stay_untyped(dpa, dpt):
+    """These four are exported and deliberately carry no role.
+
+    Their DPTs pin neither a unit nor, for the two `dpt.epoch` slots, an epoch
+    base, so any role would be a guess. `None` leaves them reporting the value
+    the controller published, which is the documented safe default. The writable
+    command slot still reaches `select` on its enum, which `test_plan` pins.
+    """
+    assert datapoint_role(_dp(dpa, dpt)) is None
+
+
+def test_a_charger_status_bool_keeps_its_datapoint_type_answer():
+    """`.53` has no archetype row, so the coarse `dpt.bool` fallback answers.
+
+    Its polarity was never driven on a bus, and the one measured sibling is
+    inverted (`dpt.deviceStatus` publishes `online` as raw 00), so this must not
+    be promoted to a connectivity role on the strength of the slot's name.
+    """
+    assert datapoint_role(_dp("dic:dpa.65531.53", "urn:knx:dpt.bool")) == ROLE_ALARM
 
 
 def test_the_archetype_beats_the_datapoint_type():

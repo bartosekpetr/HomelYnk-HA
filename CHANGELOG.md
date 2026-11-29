@@ -6,6 +6,27 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **An EV charger and an energy meter tile are recognised.** The controller's
+  `se-charger` and `se-energy` widgets were added to the measured widget survey,
+  and their readings are now identified by the slot they came from rather than
+  falling back on the datapoint type. Active power keeps its watts; energy
+  consumption, energy production, "last consumed" and the charging transaction
+  time become proper numbers with long-term statistics instead of plain text, so
+  they can be graphed and used in the energy dashboard's own cards.
+
+  They are deliberately reported **without a unit**. The controller derives the
+  scale from a free-text field on the KNX group object and publishes the base
+  unit — an object labelled `kWh` has its value multiplied by a thousand and is
+  still published as `Wh` — and nothing in the API changes when that text does.
+  Reporting watt-hours as kilowatt-hours, or guessing between the two, would be
+  worse than reporting a bare number, so the number is what you get.
+
+  The charger's remote command was already a dropdown and still is. Its status
+  flag, its state and the two charging timestamps are left exactly as they were:
+  each would need a measurement nobody has taken — the flag's polarity, or the
+  epoch the timestamps count from — and a wrong guess would show a healthy
+  charger as disconnected, or an entity with no value at all.
+
 - **A leftover device can now be deleted.** Deleting a widget, or recreating one
   instead of editing it, leaves its device behind in Home Assistant for good —
   nothing here removes a device or an entity on its own, because a channel
