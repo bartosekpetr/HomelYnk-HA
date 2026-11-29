@@ -18,6 +18,18 @@ All notable changes to this project are documented in this file.
   rather than everything. Nothing is ever deleted automatically; the button is
   yours to press.
 
+### Documentation
+
+- **Troubleshooting: every reading is 0 and nothing ever changes.** Measured on
+  a real unit: a controller with no working path to the KNX bus answers every
+  read with the value its group objects were created with, for ever, while the
+  poll succeeds and the log stays clean. Commands still leave for the bus, so a
+  light switches on and then reverts on the next poll. The README now says how
+  to tell that apart from an integration fault, what to check on the controller,
+  and why the controller's own *KNX connected* indication must not be trusted —
+  it reports connected whenever the unit is in IP-routing mode, with or without
+  anything on the other end, which is why it is not published as a sensor.
+
 ## 0.9.2 - 2026-11-29
 
 A push fix, and the only one that matters: without it the channel breaks itself

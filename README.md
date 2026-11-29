@@ -262,7 +262,29 @@ All of the below are controller-side behaviours measured on a real unit; see
 - A **Danfoss thermostat (floor heating)** widget whose *device status* object is configured makes the controller's datapoint list fail for as long as that widget exists — one widget added in the Touch UI takes down everything the integration reads, with nothing wrong in Home Assistant. Removing that object (or the widget) fixes it immediately. The log says so after about 30 seconds of failures.
 - Otherwise the controller is usually busy recomputing its configuration, and it recovers on its own.
 
-**A command does nothing, or the state jumps back.** The controller accepts a write and only then decides whether it understood it, so a command can be dropped without any error. The log names the datapoint and the values it does accept. A state that reverts on the next poll usually means nothing on the KNX bus reports the status object back — the command was sent, but only the status object can confirm it.
+**A command does nothing, or the state jumps back.** The controller accepts a write and only then decides whether it understood it, so a command can be dropped without any error. The log names the datapoint and the values it does accept. A state that reverts on the next poll usually means nothing on the KNX bus reports the status object back — the command was sent, but only the status object can confirm it. If *every* reading on the installation behaves that way, see the next entry.
+
+**Every reading is 0, every switch is off, and nothing ever changes.** The entities exist, the
+poll succeeds, the log is clean — and every number reads `0`, every switch reads `off`, every
+dropdown sits on its first value and the history is a flat line. Commands still appear to work: a
+light switches on, then reverts a few seconds later when the next poll asks the controller what
+its state is. Nothing here is wrong, and nothing here can fix it. Those are the values the
+controller's group objects were created with, which means the controller has never received a
+telegram for any of them. Measured on a real unit: a controller with no working path to the KNX
+bus answers every read with the type default and goes on doing so indefinitely, because nothing
+ever writes a real value into the cache the API serves. *Instant updates* will also sit at
+`pending` with `callbacks_received` at 0, correctly — a value that never changes never notifies.
+
+What to check, on the controller rather than in Home Assistant: that its bus port is actually
+connected (or, for KNXnet/IP, that a router is relaying the installation onto the group it
+listens on), that the bus mode matches how it is wired, and that the unit has been commissioned
+from ETS — a controller still on its factory individual address has never been in a project.
+🪤 Do **not** trust the controller's own *KNX connected* indication: it reports connected whenever
+the unit is in IP-routing mode, whether or not anything is on the other end, and it read
+connected for a fortnight on a unit that was hearing nothing. That is why this integration
+deliberately does not publish it as a sensor. The only honest check is whether any group object
+has *ever* carried a value, which the API this integration uses cannot see at all — the
+controller's own object list or bus monitor can.
 
 **State is slow, or stops following the bus.** Look at the **Push** sensor on the controller
 device. If it says `live` but entities lag by minutes, the controller's delivery service has
