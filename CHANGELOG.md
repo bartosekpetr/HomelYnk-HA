@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.9.2 - 2026-11-29
+
+A push fix, and the only one that matters: without it the channel breaks itself
+after about half a day and stays broken. Everything here was measured against a
+live controller rather than inferred from the protocol description.
+
 ### Fixed
 
 - **Push subscriptions were never cleaned up, and piled up on the controller.**
