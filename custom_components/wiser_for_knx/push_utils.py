@@ -21,6 +21,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from typing import Any
 from urllib.parse import urlsplit
@@ -282,6 +283,61 @@ def callback_path_matches(subscription: Any, path: str) -> bool:
         return False
 
 
+#: Longest controller-supplied explanation kept in an entity attribute. The
+#: measured one is 48 characters; this leaves room without letting a chatty
+#: firmware turn a state attribute into a paragraph.
+MAX_ERROR_DETAIL = 160
+
+
+def safe_error_detail(payload: Any) -> str | None:
+    """Return the controller's own one-line reason from a JSON:API error body.
+
+    🪤 **A 5xx body is where this firmware explains itself, and it was being
+    thrown away.** Measured 2026-11-29: `POST /subscribe` refused with
+
+        {"errors": [{"title": "Blocket due consumed resources",
+                     "detail": "There is too many subscriptions. Free some to
+                                unblock",
+                     "status": 503}]}
+
+    - a complete diagnosis, in the response the code discarded while three
+    rounds ranked guesses for what a bare `503` meant.
+
+    `detail` is preferred over `title` because the measured `title` names a
+    category and the `detail` names the fault. Anything carrying a scheme, an
+    `@` or a bare IPv4 address is dropped rather than trimmed: this value
+    reaches an entity attribute and a diagnostics download, both of which
+    redact the controller's host everywhere else, so a firmware that quoted a
+    url back at us must not be the one exception. Dropping loses a hint;
+    trimming could leak an address.
+    """
+    if not isinstance(payload, dict):
+        return None
+    errors = payload.get("errors")
+    if not isinstance(errors, list):
+        return None
+    for error in errors:
+        if not isinstance(error, dict):
+            continue
+        for key in ("detail", "title"):
+            value = error.get(key)
+            if not isinstance(value, str):
+                continue
+            text = " ".join(value.split())
+            if not text or len(text) > MAX_ERROR_DETAIL:
+                continue
+            if "://" in text or "@" in text or _HAS_IPV4.search(text):
+                continue
+            return text
+    return None
+
+
+#: A dotted quad anywhere in the string. Deliberately crude: this decides
+#: whether to *drop* a diagnostic, so a false positive costs a hint and a false
+#: negative could publish the controller's address.
+_HAS_IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+
+
 def subscribe_failure_reason(err: BaseException) -> str:
     """Name a failed `POST /subscribe` in one line fit for an entity attribute.
 
@@ -295,9 +351,17 @@ def subscribe_failure_reason(err: BaseException) -> str:
     controller's URL, and an entity attribute is read by anyone who can read
     the state machine and travels into a diagnostics download, which redacts
     the host everywhere else.
+
+    The controller's own `detail` is appended where it sent one, because a
+    status code identifies a layer and only the detail identifies the fault:
+    the 503 that kept push down for two days meant "too many subscriptions",
+    which no amount of reasoning about `503` would have produced. It has
+    already passed `safe_error_detail`, so it carries no host.
     """
     name = type(err).__name__
     status = getattr(err, "status", None)
-    if isinstance(status, int):
-        return f"{name} (HTTP {status})"
-    return name
+    detail = getattr(err, "detail", None)
+    head = f"{name} (HTTP {status})" if isinstance(status, int) else name
+    if isinstance(detail, str) and detail:
+        return f"{head}: {detail}"
+    return head

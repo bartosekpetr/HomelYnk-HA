@@ -19,7 +19,11 @@ from .const import (
     SUBSCRIPTIONS_PATH,
 )
 from .health import parse_health
-from .push_utils import subscribe_body, subscription_id_from_response
+from .push_utils import (
+    safe_error_detail,
+    subscribe_body,
+    subscription_id_from_response,
+)
 from .tls import fingerprint_bytes
 
 _LOGGER = logging.getLogger(__name__)
@@ -41,11 +45,21 @@ class WiserKnxConnectionError(Exception):
     because the exception's *message* names the controller's URL and is
     therefore not safe to put in an entity attribute, while the status code is
     the half that identifies the fault.
+
+    `detail` carries the controller's own one-line explanation, where it sent
+    one and it survived `safe_error_detail`. A status code narrows a fault to a
+    layer; this names it. The controller said "There is too many subscriptions.
+    Free some to unblock" in the body of the very first 503 this project ever
+    saw, and that body was discarded - two days of ranking hypotheses for a
+    sentence the controller had already volunteered.
     """
 
-    def __init__(self, *args: Any, status: int | None = None) -> None:
+    def __init__(
+        self, *args: Any, status: int | None = None, detail: str | None = None
+    ) -> None:
         super().__init__(*args)
         self.status = status
+        self.detail = detail
 
 
 class WiserKnxServerError(WiserKnxConnectionError):
@@ -70,6 +84,20 @@ def format_datapoint_value(value: Any) -> str:
     if isinstance(value, bool):
         return "on" if value else "off"
     return str(value)
+
+
+async def _read_json(resp: Any) -> Any:
+    """Return a response body parsed as JSON, or None if it is not readable.
+
+    Used only on a refusal, to recover the controller's own explanation. A body
+    that is truncated, empty or not JSON at all is an ordinary outcome here and
+    must never replace the HTTP status with a parse error: the status is the
+    half we already know is useful.
+    """
+    try:
+        return await resp.json(content_type=None)
+    except Exception:  # noqa: BLE001 - a missing explanation is not a failure
+        return None
 
 
 def _connection_error(
@@ -477,13 +505,20 @@ class WiserKnxClient:
             ) as resp:
                 if resp.status in (401, 403):
                     raise WiserKnxAuthError("Unauthorized creating a push subscription")
-                if resp.status >= 500:
-                    raise WiserKnxServerError(
-                        f"{url_str} returned HTTP {resp.status}", status=resp.status
+                if resp.status >= 500 or resp.status not in (200, 201, 202):
+                    # The refusal body is the diagnosis - see `safe_error_detail`.
+                    # Reading it must never turn a clean 5xx into a parse error,
+                    # so anything unreadable just leaves `detail` unset.
+                    detail = safe_error_detail(await _read_json(resp))
+                    error = (
+                        WiserKnxServerError
+                        if resp.status >= 500
+                        else WiserKnxConnectionError
                     )
-                if resp.status not in (200, 201, 202):
-                    raise WiserKnxConnectionError(
-                        f"{url_str} returned HTTP {resp.status}", status=resp.status
+                    raise error(
+                        f"{url_str} returned HTTP {resp.status}",
+                        status=resp.status,
+                        detail=detail,
                     )
                 body = await resp.json(content_type=None)
         except aiohttp.ClientError as err:

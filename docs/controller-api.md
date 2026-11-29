@@ -643,15 +643,63 @@ The consequence was measured, not inferred: the controller was holding **25 subs
 one installation, all on the same callback path, each covering all 44 datapoints and each with its
 own signing secret. So every change was delivered **25 times**, and because Home Assistant keeps only
 the most recent secret, 24 of those copies could never verify — a push channel that accumulates its
-own interference. (The count was observed dropping from 25 to 1 within minutes without anything here
-deleting them, so the controller appears to prune records of its own accord; the rule is unmeasured,
-and nothing depends on it.)
+own interference. 🪤 **The controller does not prune them.** An earlier note here read the count
+dropping 25 → 1 as the firmware tidying up after itself; it was not, it was this project deleting 24
+of them by hand in the repair below, and the inference has to go: nothing about this leak self-heals
+on the controller side, which is exactly why it reached a hard limit.
+
+🆕 **And that limit is what the 503 was.** Measured 2026-11-29, straight off the live controller
+while all 25 records were still registered, with a body of **one** datapoint id:
+
+```
+HTTP/1.1 503
+{"errors":[{"detail":"There is too many subscriptions. Free some to unblock",
+            "title":"Blocket due consumed resources","status":503}]}
+```
+
+So the unifying hypothesis above is **confirmed rather than merely plausible**, and it took no burst
+of subscriptions on a live house to confirm it — the pile was already there, and a one-id body was
+refused exactly as a 44-id body was. That settles the three readings this project spent three rounds
+ranking: the body's **size** is excluded (one id, same refusal), the two **automation virtuals** are
+excluded (not in that body), and a **down controller-side component** is excluded (the handler runs
+and answers a considered 503; authentication is checked *before* it, since an unauthenticated
+`POST /subscribe` answers 401, so a 503 is always handler-level on this surface). `POST /subscribe`
+is a counted resource with a ceiling, and this integration's own leak was filling it.
+
+🪜 **The ceiling's exact value is not measured.** 25 is where this installation stopped, not a number
+read off the firmware, and the records were all one url with 44 datapoints each. Do not treat 25 as
+the limit; treat "subscriptions are finite and leaking them is fatal" as the rule.
+
+**The owner's installation was repaired by hand in the same round**: the 25 orphans were deleted
+(`DELETE /subscriptions/{id}` → 204 on each), after which the unfixed integration's own re-assert
+subscribed all **44** datapoints at the first attempt and the Push sensor reached **`pending`** —
+the first time push has ever been registered from a real Home Assistant. Delivery is still
+unwitnessed there: at 01:00 **0 of 44** values changed over 100 s, so `pending` with no callbacks is
+the correct reading of a quiet house, not a second fault. 🪤 The repair is not a fix: on the unfixed
+build the leak reproduces immediately — a config-entry reload took the count **1 → 2** — so that
+installation refills toward the ceiling until the cleanup fix is released.
 
 Both are fixed by reading the measured shape with the specification's shape kept as a fallback, and
 the whole loop was then confirmed against the live controller: subscribe → 200 → the id the helper
 extracts is a real record covering 44 datapoints → `callback_path_matches` finds it by path →
 `DELETE` → **204**, where the old id had earned a 404. Existing strays clean themselves up on the
 next re-assert.
+
+🪤 **A refusal body is the diagnosis, and this client was throwing it away.** The 503 above says what
+is wrong in one sentence; the integration reported a bare `WiserKnxServerError`, and reading that one
+sentence eventually took LAN access, the admin credential and a hand-driven reproduction. Fixed in
+`Unreleased`: `api.py` parses a refusal body and `push_utils.safe_error_detail` lifts the JSON:API
+`detail` (falling back to `title`) onto the exception, so the Push sensor's `reason` now reads
+`WiserKnxServerError (HTTP 503): There is too many subscriptions. Free some to unblock`. An
+explanation that quotes a scheme, an `@` or a dotted quad is **dropped rather than trimmed** — that
+value lands in an entity attribute and in a diagnostics download, both of which redact the host
+everywhere else, so losing a hint is the cheaper mistake. The general rule: **a status code names a
+layer and only the body names the fault**, so never discard the body of an error you intend to report.
+
+🆕 **A subscribe body of one id came back with three rows**, the requested datapoint plus both
+`11111111-…` automation virtuals, which independently confirms §3c: the controller attaches them to
+every subscription whether or not they were asked for, so inbound filtering by datapoint id is not
+optional.
 
 Two incidental answers from the same round, neither of which anything depends on: **a re-subscribe
 duplicates rather than replaces** (25 records for one url proves it), and `attributes.timestamp` on

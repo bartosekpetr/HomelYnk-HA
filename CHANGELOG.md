@@ -42,6 +42,25 @@ All notable changes to this project are documented in this file.
   deliberately, because it names the controller's address and the diagnostics
   download redacts that everywhere else.
 
+- **A failed push subscription now quotes the controller's own explanation.**
+  The 503 that kept push down on a real installation carried a complete
+  diagnosis in its body — *"There is too many subscriptions. Free some to
+  unblock"* — and the integration was discarding it, reporting a bare error
+  class for a fault the controller had already named in plain words. A refusal
+  body is now parsed and its one-line reason appended, so the Push sensor reads
+  `WiserKnxServerError (HTTP 503): There is too many subscriptions. Free some
+  to unblock`. An explanation that quotes a url, an `@` or an IP address is
+  dropped rather than shortened, because that text reaches an entity attribute
+  and the diagnostics download, which redact the controller's address
+  everywhere else. A body that is missing or unreadable simply leaves the
+  status reported on its own.
+
+  This was the cause of that installation's failure: the two cleanup defects
+  above leaked one subscription per re-assert until the controller hit a
+  ceiling on how many it will hold, after which it refused every new one.
+  Fixing the cleanup is what prevents it; this change is what would have made
+  it legible in minutes rather than days.
+
 ## 0.9.1 - 2026-11-28
 
 Two changes on top of 0.9.0, both answering reports from an installation running

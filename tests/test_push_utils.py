@@ -19,12 +19,14 @@ from custom_components.wiser_for_knx.api import (
 )
 from custom_components.wiser_for_knx.push_utils import (
     MAX_CALLBACK_BODY,
+    MAX_ERROR_DETAIL,
     SUBSCRIBE_TYPE,
     callback_path_matches,
     chunked,
     expected_signature,
     generate_secret,
     parse_callback_body,
+    safe_error_detail,
     signature_message,
     split_callback_url,
     subscribe_body,
@@ -384,3 +386,85 @@ def test_a_failure_reason_never_carries_the_controller_url():
     assert "192.168.1.x" not in reason
     assert "subscribe" not in reason
     assert "503" in reason
+
+
+# The body of a refusal is where this firmware explains itself, and it was
+# being discarded. This is the exact 503 that kept push down on the owner's
+# installation, copied from the controller's answer on 2026-11-29.
+MEASURED_SUBSCRIBE_REFUSAL = {
+    "errors": [
+        {
+            "detail": "There is too many subscriptions. Free some to unblock",
+            "title": "Blocket due consumed resources",
+            "status": 503,
+        }
+    ]
+}
+
+
+def test_the_measured_refusal_names_the_fault_not_just_the_layer():
+    """🪤 Three rounds ranked guesses for a `503` the controller had explained."""
+    assert (
+        safe_error_detail(MEASURED_SUBSCRIBE_REFUSAL)
+        == "There is too many subscriptions. Free some to unblock"
+    )
+
+
+def test_a_failure_reason_appends_the_controllers_own_explanation():
+    err = WiserKnxServerError(
+        "https://192.168.1.x/api/w4knx/3rdparty/v1/subscribe returned HTTP 503",
+        status=503,
+        detail=safe_error_detail(MEASURED_SUBSCRIBE_REFUSAL),
+    )
+
+    reason = subscribe_failure_reason(err)
+
+    assert reason == (
+        "WiserKnxServerError (HTTP 503): "
+        "There is too many subscriptions. Free some to unblock"
+    )
+    assert "192.168.1.x" not in reason
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "cannot reach https://192.168.1.x/api",
+        "subscription for 10.0.0.5 refused",
+        "no route to admin@192.168.1.x",
+    ],
+)
+def test_an_explanation_quoting_an_address_is_dropped_not_trimmed(detail):
+    """This value reaches an attribute and a diagnostics download, both of
+    which redact the host everywhere else. Losing a hint beats leaking one."""
+    assert safe_error_detail({"errors": [{"detail": detail}]}) is None
+
+
+def test_a_title_is_used_only_when_there_is_no_usable_detail():
+    payload = {"errors": [{"title": "Blocket due consumed resources"}]}
+
+    assert safe_error_detail(payload) == "Blocket due consumed resources"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        "not json at all",
+        {},
+        {"errors": "not a list"},
+        {"errors": []},
+        {"errors": [{"status": 503}]},
+        {"errors": [{"detail": "   "}]},
+        {"errors": [{"detail": "x" * (MAX_ERROR_DETAIL + 1)}]},
+    ],
+)
+def test_an_unreadable_body_simply_has_no_explanation(payload):
+    """A missing explanation is an ordinary outcome, never an error of its own."""
+    assert safe_error_detail(payload) is None
+
+
+def test_a_reason_falls_back_to_the_status_when_the_body_explained_nothing():
+    err = WiserKnxServerError("... returned HTTP 503", status=503, detail=None)
+
+    assert subscribe_failure_reason(err) == "WiserKnxServerError (HTTP 503)"

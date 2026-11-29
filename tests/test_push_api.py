@@ -110,6 +110,48 @@ def test_subscribe_maps_failures_onto_the_client_exceptions(status, expected):
         asyncio.run(_client(session).async_subscribe_datapoints(["dp1"], URL, SECRET))
 
 
+def test_a_refusal_keeps_the_controllers_own_explanation():
+    """🪤 The 503 that kept push down for two days said why, in its body.
+
+    Measured on the live controller 2026-11-29 while 25 stale subscriptions
+    were still registered. The body was being discarded, so the integration
+    reported a bare `WiserKnxServerError` for a fault the controller had
+    already named.
+    """
+    session = _session(
+        status=503,
+        body={
+            "errors": [
+                {
+                    "detail": "There is too many subscriptions. Free some to unblock",
+                    "title": "Blocket due consumed resources",
+                    "status": 503,
+                }
+            ]
+        },
+    )
+
+    with pytest.raises(WiserKnxServerError) as caught:
+        asyncio.run(_client(session).async_subscribe_datapoints(["dp1"], URL, SECRET))
+
+    assert caught.value.status == 503
+    assert caught.value.detail == (
+        "There is too many subscriptions. Free some to unblock"
+    )
+
+
+def test_an_unreadable_refusal_body_still_raises_on_the_status():
+    """A body that is not JSON must not become the failure being reported."""
+    session = _session(status=503, body=None)
+    session.post.return_value.json = AsyncMock(side_effect=ValueError("not json"))
+
+    with pytest.raises(WiserKnxServerError) as caught:
+        asyncio.run(_client(session).async_subscribe_datapoints(["dp1"], URL, SECRET))
+
+    assert caught.value.status == 503
+    assert caught.value.detail is None
+
+
 @pytest.mark.parametrize("status", [200, 202, 204, 404])
 def test_delete_subscription_treats_an_absent_record_as_deleted(status):
     session = _session(status=status, method="delete")
