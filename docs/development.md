@@ -71,6 +71,36 @@ When the user enables the SSH add-on, an agent can inspect `/config` read-only (
 
 HACS only offers updates when the tag, the published release and `manifest.json` version agree. If HACS installed from the `main` branch (shows a commit hash instead of a version), use ⋮ → *Redownload* and pick a release version.
 
+## Release candidates (the nightly channel)
+
+`.github/workflows/release-candidate.yml` publishes a **pre-release** `vX.Y.Z-rc.N` whenever `main` has moved in a way a user would install. It exists so a build can be tested on a controller other than the one it was written on — the gap this project has carried from the start, where every platform but `light`/`switch` has only ever run on one installation.
+
+It does **not** replace the process above. A candidate is never promoted by itself: the rule that a build which has not reached a controller is not released still holds, and a stable cut is still the owner's explicit call, still a **normal** release, still on `main`.
+
+**Two channels, one build.** The **public pre-release here** is the install path — it has to be, because HACS cannot install from a private repository at all (the token HACS obtains carries no scopes), so a private-only candidate would mean a hand-unzip or an unofficial "private HACS" integration on every test controller. The **private mirror `bartosekpetr/HomelYnk-HA-rc`** gets the same tag, zip and notes as the owner's own complete record of every candidate, plus an `rc` branch holding the newest one. It is written by the publisher and never read by it: a candidate is complete without it, and it is deliberately **not** pruned, because an archive that drops its oldest entries is not an archive.
+
+🪤 **The mirror needs a secret, because `GITHUB_TOKEN` cannot reach another repository.** Add a repository secret `RC_MIRROR_TOKEN` on `HomelYnk-HA`: a fine-grained PAT whose only permission is **Contents: read and write on `HomelYnk-HA-rc`**. It needs no access to this repo and none to the controller. Until it exists, the mirror step emits a warning and skips — the public candidate still publishes, because one missing piece of one-time setup is not a build failure. Once it exists, a mirror failure turns the run red on purpose.
+
+**When a candidate is cut.** Nightly at 01:07 UTC (02:07 Europe/Prague in winter, 03:07 in summer — GitHub cron is UTC only), plus *Run workflow* by hand. All of the following must hold, and every answer comes out of the tag graph, so there is no state file to drift:
+
+1. `main`'s tip is not already a release.
+2. No candidate has been cut from this exact tree. A candidate commit's **first parent** is the commit it was cut from, which is how this is detected without a candidate version ever landing on `main`.
+3. Something under `custom_components/` or `hacs.json` has changed since the tree the last candidate was cut from. A docs-only day publishes nothing.
+
+A quiet night costs one checkout and stops before installing Python. `force: true` on a manual run overrides all three.
+
+**What the version means.** `X.Y.Z` is the next *minor* of the newest stable tag (`scripts/rc_version.py`), and `N` counts **tags**, not releases, so a pruned candidate's number is never reissued. It is a label, not a claim: nobody has decided that the next stable release is `X.Y.Z`. If the owner cuts a patch release after candidates for the next minor already exist, set the repository variable `RC_BASE_VERSION` (or the `base` input) so later candidates sort above it.
+
+**Where the bump lives.** On the tagged commit only. `main` is never written to by CI — `git checkout --detach` runs before the bump, and only the tag is pushed, which is what keeps the commit reachable. The bump has to exist at all because HACS reads the repository tree at the tag and Home Assistant shows what `manifest.json` says; a tag whose manifest still read the last stable version would install as that version and be indistinguishable from it in the UI.
+
+**The gates all re-run on the tree being published** — ruff, the suite, `compileall`, hassfest, HACS validation — rather than reading a green tick off an earlier `Validate` run. A scheduled run has no check-suite context worth trusting, and a candidate is the one artefact somebody installs.
+
+🔴 **The gate this repo needs and the private sibling products do not: `scripts/check_no_house_data.py`.** This repository is public, so a release asset here is world-readable *permanently* and deleting it does not unpublish it. A candidate may therefore contain the product and nothing of an installation — no controller address, no MAC, no KNX group address, no credential, no diagnostics download. Two things enforce it and both must stay: the artefact is built with `git archive`, so only committed files can be in it, and the gate then reads what that produced, because a `.gitignore` entry is a filename gate and a filename gate cannot see a value pasted into a file this repo does commit. Run it by hand with `py -3 scripts/check_no_house_data.py custom_components` — note that it refuses a `.pyc`, so scan a `git archive` export rather than a working copy that has had the tests run in it.
+
+🪤 **Do not set `zip_release` in `hacs.json`** to make the attached zip official. HACS would then require that asset on *every* release, including the hand-cut stable ones, which the process above does not produce. The zip is a convenience for installing without HACS; HACS itself reads the tree at the tag.
+
+**Installing a candidate** (HACS → Wiser for KNX → ⋮ → *Redownload* → enable **Show beta versions** → pick the `-rc.N` → **restart** Home Assistant) is covered in each release's own notes, and in `README.md` for users. Without HACS, take `wiser_for_knx-<version>.zip` from either channel and `unzip -o` it into `config/custom_components/`. Public candidates are pruned to the newest 10; their tags are kept on purpose, so an old tag with no release behind it is housekeeping and not a fault.
+
 ## Conventions
 
 - Minimal, surgical changes; comment only code that needs explanation.
