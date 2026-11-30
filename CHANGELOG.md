@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **Release candidates can now be installed for testing.** Whenever the code
+  changes, a pre-release `vX.Y.Z-rc.N` is published automatically, so a build can
+  be tried on a controller before it becomes a release. You are never offered one
+  by accident — HACS hides pre-releases unless you turn them on for this
+  repository, per repository. To take one: HACS → **Wiser for KNX** → ⋮ →
+  **Redownload** → enable **Show beta versions** → pick the `-rc.N` → restart
+  Home Assistant. Pick a stable version in the same dialog to go back.
+
+  A candidate has passed every automated check the project has, including one
+  that refuses to publish files carrying any detail of an installation. What it
+  has not had is time on real hardware, which is what trying one helps with.
+
 - **An EV charger and an energy meter tile are recognised.** The controller's
   `se-charger` and `se-energy` widgets were added to the measured widget survey,
   and their readings are now identified by the slot they came from rather than

@@ -1,0 +1,517 @@
+name: Release candidate
+
+# Publishes a new state of `main` as a GitHub PRERELEASE, so a build can be put
+# on a controller other than the one it was written on. This is the HomelYnk-HA
+# implementation of the release-candidate standard the owner settled on
+# 2026-11-30; `docs/development.md` has the user-facing half.
+#
+# What a candidate is: a commit on `main` that passed every gate this product
+# has, published as a pre-release whose tag, release and `manifest.json` all
+# carry the same `X.Y.Z-rc.N`. It is NOT a stable release and never becomes one
+# by itself -- `docs/development.md`'s rule stands, that a build which never
+# reached a controller is not released. Promotion stays an explicit decision.
+#
+# Why a pre-release and not a normal release. HACS offers a pre-release only on
+# an installation where *Show beta versions* is enabled for this repository, so
+# ordinary users are never offered a candidate, while a test controller picks it
+# up in one click with no token and no extra integration. (HACS cannot install
+# from a private repository at all: the token it obtains carries no scopes. That
+# is why candidates go here, on the product's own public repo, rather than to a
+# private mirror -- the owner's decision of 2026-11-30, SMA-318.)
+#
+# 🔴 The constraint that comes with publishing on a PUBLIC repo, and it is a gate
+# rather than a note: a release asset here is world-readable permanently, and
+# deleting it does not unpublish it. So a candidate may contain the product and
+# nothing of the installation. Two things enforce that and both must stay:
+#   * the artefact is built with `git archive`, so only committed files can be in
+#     it -- an untracked dump, a diagnostics download or a `__pycache__` cannot
+#     be swept in by a dirty workspace;
+#   * `scripts/check_no_house_data.py` then reads what that produced, because a
+#     `.gitignore` entry is a filename gate and a filename gate cannot see a
+#     controller address pasted into a file this repo does commit (AGENTS.md §5).
+# The sibling products that publish to private repos have neither check, which is
+# exactly why copying one of those workflows over here would lose this.
+#
+# 🔴 Nothing here reaches a Home Assistant instance or a controller. Installing a
+# candidate is an owner operation, per controller, on a house somebody lives in.
+# Do not add a step that goes further.
+#
+# 🪤 `hacs.json` deliberately does NOT set `zip_release`. HACS would then require
+# the named asset on *every* release including the hand-cut stable ones, which
+# the process in `docs/development.md` does not produce -- so turning it on to
+# make the attached zip "official" would break stable installs. The zip here is a
+# convenience for installing without HACS; HACS itself reads the repository tree
+# at the tag, which is why the manifest bump below has to exist.
+
+on:
+  schedule:
+    # 02:23 UTC nightly. Off the hour because scheduled runs queue worst at :00,
+    # and off :41 so this does not contend with the sibling products' publishers.
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Cut a candidate even if nothing installable has changed"
+        type: boolean
+        default: false
+      base:
+        description: "Override the X.Y.Z a candidate is cut towards (e.g. 0.9.3)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# A nightly run and a manual run must not both cut a candidate for the same tree.
+concurrency:
+  group: release-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    permissions:
+      # Pushing the candidate tag and creating the release. Note what is NOT
+      # here and must not be added: nothing in this job pushes to `main`.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Tags are the whole of the change detection below, and the previous
+          # candidate is the range for the notes, so this cannot be shallow.
+          fetch-depth: 0
+          fetch-tags: true
+          # This job pushes a tag, so the checkout credential has to stay.
+          persist-credentials: true
+
+      # ---- is there anything to publish? ----
+      # Stateless on purpose: every answer below comes out of the tag graph, so
+      # there is no counter or marker file that can drift from reality. A quiet
+      # night costs one checkout and stops before installing an interpreter.
+      - name: Decide whether there is a candidate to cut
+        id: decide
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          echo "main is at $(git rev-parse --short HEAD)"
+
+          # 1. Is main's tip already a release? Then there is nothing in flight.
+          released="$(git tag --points-at "$head" --list 'v*' | grep -v -- '-rc\.' || true)"
+          if [ -n "$released" ] && [ "$FORCE" != "true" ]; then
+            echo "::notice::No candidate: main's tip is already released as $(echo $released | tr '\n' ' ')."
+            echo "cut=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 2. Has a candidate already been cut from this exact tree? A candidate
+          #    commit is the manifest bump sitting on top of main, so its FIRST
+          #    PARENT is the commit it was cut from. That is what makes "only when
+          #    there are changes" structural here without putting an rc version
+          #    bump on `main` -- which AGENTS.md §6 forbids outright.
+          for tag in $(git tag --list 'v*-rc.*'); do
+            parent="$(git rev-parse --verify --quiet "${tag}^{commit}^1" || true)"
+            if [ "$parent" = "$head" ]; then
+              if [ "$FORCE" != "true" ]; then
+                echo "::notice::No candidate: $tag was already cut from this tree."
+                echo "cut=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "$tag was cut from this tree, but force=true was requested."
+            fi
+          done
+
+          # 3. Did the move touch anything a user installs? The owner asked for
+          #    "nightly if there are changes", and a docs-only day is not a
+          #    change to the product. The comparison point is derived, not
+          #    stored: the tree the newest candidate was cut from, or failing
+          #    that the newest release.
+          since=""
+          newest_rc="$(git tag --list 'v*-rc.*' --sort=-creatordate | head -1)"
+          if [ -n "$newest_rc" ]; then
+            since="$(git rev-parse --verify --quiet "${newest_rc}^{commit}^1" || true)"
+          fi
+          if [ -z "$since" ]; then
+            newest_release="$(git tag --list 'v*' --sort=-creatordate | grep -v -- '-rc\.' | head -1 || true)"
+            if [ -n "$newest_release" ]; then
+              since="$(git rev-parse --verify --quiet "${newest_release}^{commit}" || true)"
+            fi
+          fi
+          if [ -n "$since" ] && git merge-base --is-ancestor "$since" "$head" 2>/dev/null; then
+            if git diff --quiet "$since" "$head" -- custom_components hacs.json; then
+              if [ "$FORCE" != "true" ]; then
+                echo "::notice::No candidate: nothing under custom_components or hacs.json has changed since $(git rev-parse --short "$since")."
+                echo "cut=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "Nothing installable changed, but force=true was requested."
+            fi
+            echo "changed_since=$since" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "cut=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.decide.outputs.cut == 'true'
+        with:
+          python-version: "3.14"
+
+      - name: Work out the candidate version
+        id: version
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          # The input wins over the repository variable, and the script's own
+          # minor bump is the default. See scripts/rc_version.py for why the base
+          # is guessed rather than read out of the manifest.
+          BASE: ${{ inputs.base != '' && inputs.base || vars.RC_BASE_VERSION }}
+        run: |
+          set -euo pipefail
+          if [ -n "${BASE:-}" ]; then
+            version="$(git tag --list | python scripts/rc_version.py --base "$BASE")"
+          else
+            version="$(git tag --list | python scripts/rc_version.py)"
+          fi
+          echo "candidate version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "source_short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "previous=$(git tag --list 'v*' --sort=-creatordate | head -1 || true)" >> "$GITHUB_OUTPUT"
+
+      # The bump lives on a commit that is NOT on any branch. Detaching first is
+      # belt and braces: `main` cannot be moved by anything below even by
+      # accident, and the commit stays reachable because the tag points at it.
+      #
+      # The bump has to exist at all because HACS reads the repository tree at
+      # the tag and Home Assistant shows what `manifest.json` says. A tag whose
+      # manifest still read 0.9.2 would install as 0.9.2 and be indistinguishable
+      # from the stable release in the UI.
+      - name: Build the candidate commit
+        id: commit
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_SHORT: ${{ steps.version.outputs.source_short }}
+        run: |
+          set -euo pipefail
+          git checkout --detach --quiet HEAD
+          python - "$VERSION" <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+
+          version = sys.argv[1]
+          if not re.fullmatch(r"\d+\.\d+\.\d+-rc\.\d+", version):
+              raise SystemExit(f"{version!r} is not an X.Y.Z-rc.N version")
+
+          path = pathlib.Path("custom_components/wiser_for_knx/manifest.json")
+          text = path.read_text(encoding="utf-8")
+          bumped, count = re.subn(r'("version":\s*")[^"]*(")', rf"\g<1>{version}\g<2>", text)
+          if count != 1:
+              raise SystemExit(f"expected exactly one version field, found {count}")
+          # Parse the result rather than trusting the substitution: a manifest
+          # this workflow has broken would be installed by HACS, not caught by it.
+          if json.loads(bumped)["version"] != version:
+              raise SystemExit("the bumped manifest does not read back as the candidate")
+          path.write_text(bumped, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add custom_components/wiser_for_knx/manifest.json
+          git commit --quiet -m "Release candidate ${VERSION} from ${SOURCE_SHORT}"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # ---- the gates, on the exact tree that is about to be published ----
+      # Re-run here rather than reading a green tick off an earlier Validate run.
+      # A scheduled run has no check-suite context worth trusting, and a candidate
+      # is the one artefact somebody installs on a controller: "the gates were
+      # green for THIS tree" has to be established by running them.
+      #
+      # 🪤 These must stay in step with `validate.yml`. The local/CI split is real
+      # on this project -- `tests/conftest.py` mocks Home Assistant only when it
+      # is not importable, so the suite means something different on the owner's
+      # machine than it does here, and both directions have shipped a false green.
+
+      - name: Gate 1/6 — ruff lint and format
+        if: steps.decide.outputs.cut == 'true'
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet ruff==0.17.3
+          ruff check .
+          ruff format --check .
+
+      - name: Gate 2/6 — the test suite against a real Home Assistant
+        if: steps.decide.outputs.cut == 'true'
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet -r requirements-test.txt
+          python -m pytest -q tests
+          python -m compileall -q custom_components scripts tools tests
+
+      - name: Gate 3/6 — hassfest
+        if: steps.decide.outputs.cut == 'true'
+        uses: home-assistant/actions/hassfest@86d4564712fa02543c808e3a693dd04f9d3f8361 # master
+
+      - name: Gate 4/6 — HACS validation
+        if: steps.decide.outputs.cut == 'true'
+        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        with:
+          category: integration
+          # Same reason as validate.yml: repository topics can only be set by the
+          # owner, and enforcing them here would fail every run.
+          ignore: topics
+
+      - name: Gate 5/6 — the artefact carries the product and nothing of the house
+        id: pkg
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          rm -rf rc-stage dist-rc
+          mkdir -p rc-stage dist-rc
+          # Both the scanned tree and the asset come from `git archive` of the
+          # candidate commit, so committed files only: the workspace cannot
+          # contribute anything to what ships, and the `__pycache__` the test
+          # suite above has just created cannot be swept in.
+          #
+          # `--strip-components=1` drops `custom_components/`, leaving
+          # `wiser_for_knx/` at the root -- for the scan it is only cosmetic, but
+          # it is the layout the asset needs, so both halves see the same paths.
+          git archive "$SHA" custom_components/wiser_for_knx \
+            | tar -x -C rc-stage --strip-components=1
+          find rc-stage -type f | LC_ALL=C sort
+
+          python scripts/check_no_house_data.py rc-stage
+
+          # `<sha>:<path>` makes the subtree the archive root, so `--prefix` puts
+          # `wiser_for_knx/` at the top of the zip and a person unzips it straight
+          # into config/custom_components/. Done with git rather than `zip(1)` so
+          # the asset needs no tool the runner might not have.
+          asset="dist-rc/wiser_for_knx-${VERSION}.zip"
+          git archive --format=zip -9 \
+            --prefix="wiser_for_knx/" \
+            "${SHA}:custom_components/wiser_for_knx" -o "$asset"
+          ( cd dist-rc && sha256sum ./*.zip | sed 's#\./##' > SHA256SUMS )
+          cat dist-rc/SHA256SUMS
+
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "asset_name=$(basename "$asset")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d' ' -f1 < dist-rc/SHA256SUMS)" >> "$GITHUB_OUTPUT"
+
+      - name: Gate 6/6 — the zip is byte-identical to the committed tree
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          ASSET: ${{ steps.pkg.outputs.asset }}
+        run: |
+          set -euo pipefail
+          # An artefact nobody opened is how a candidate ships empty, or ships
+          # something other than what the gates above just passed.
+          #
+          # 🪤 LC_ALL=C on both sides. The shell's locale collation and Python's
+          # `sorted` disagree about where `__init__.py` goes, which makes the two
+          # lists differ by one line while holding the same files -- a red gate
+          # for no reason, and it cost a dry run to find.
+          expected="$(git ls-tree -r --name-only "$SHA" custom_components/wiser_for_knx \
+                      | sed 's#^custom_components/##' | LC_ALL=C sort)"
+          got="$(python - "$ASSET" <<'PY'
+          import sys, zipfile
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          print("\n".join(sorted(n for n in names if not n.endswith("/"))))
+          PY
+          )"
+          if [ "$expected" != "$got" ]; then
+            echo "::error::the zip does not hold the committed file list"
+            diff <(echo "$expected") <(echo "$got") || true
+            exit 1
+          fi
+          count=0
+          while IFS= read -r rel; do
+            python - "$ASSET" "$rel" <<'PY' | cmp - <(git show "${SHA}:custom_components/${rel}")
+          import sys, zipfile
+          sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))
+          PY
+            count=$((count + 1))
+          done <<< "$expected"
+          echo "$count file(s), each byte-identical to the candidate commit"
+
+          # The one thing a person reads off the tile in Home Assistant.
+          packaged="$(python - "$ASSET" <<'PY'
+          import json, sys, zipfile
+          print(json.loads(zipfile.ZipFile(sys.argv[1]).read("wiser_for_knx/manifest.json"))["version"])
+          PY
+          )"
+          if [ "$packaged" != "$VERSION" ]; then
+            echo "::error::the packaged manifest says $packaged, not $VERSION"
+            exit 1
+          fi
+          echo "the packaged manifest reads $packaged"
+
+      # ---- publish ----
+      # Only the tag is pushed. It is what keeps the candidate commit reachable;
+      # no branch is created and `main` is never written to.
+      - name: Push the candidate tag
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git tag -a "v${VERSION}" -m "Release candidate ${VERSION}"
+          git push origin "refs/tags/v${VERSION}"
+
+      - name: Compose the release notes
+        id: notes
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE: ${{ steps.version.outputs.source }}
+          SOURCE_SHORT: ${{ steps.version.outputs.source_short }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+          CHANGED_SINCE: ${{ steps.decide.outputs.changed_since }}
+          ASSET_NAME: ${{ steps.pkg.outputs.asset_name }}
+          SHA256: ${{ steps.pkg.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          notes=rc-notes.md
+          {
+            echo "**Release candidate, not a release.** Built automatically from \`main\` so a"
+            echo "build can be tested on a controller other than the one it was written on. It"
+            echo "is a GitHub pre-release, so HACS offers it only where **Show beta versions** is"
+            echo "enabled for this repository."
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| version | \`$VERSION\` |"
+            echo "| cut from | \`$SOURCE_SHORT\` on \`main\` |"
+            if [ -n "${PREVIOUS:-}" ]; then
+              echo "| previous tag | \`$PREVIOUS\` |"
+            fi
+            echo "| asset | \`$ASSET_NAME\` |"
+            echo
+            echo "### Install it on another controller"
+            echo
+            echo "**Through HACS** — the recommended route, and the only one that updates itself:"
+            echo
+            echo "1. HACS → **Wiser for KNX** → ⋮ → **Redownload**."
+            echo "2. Enable **Show beta versions**."
+            echo "3. Pick \`$VERSION\`."
+            echo "4. **Restart Home Assistant.** HACS writes the files, but the already-imported"
+            echo "   module keeps running until a restart — a reload of the config entry is not"
+            echo "   enough, and this is how an update appears to have done nothing."
+            echo
+            echo "**Without HACS**, from the attached zip:"
+            echo
+            echo '```sh'
+            echo "sha256sum -c SHA256SUMS                      # against the downloaded zip"
+            echo "unzip -o $ASSET_NAME -d config/custom_components/"
+            echo '```'
+            echo
+            echo "Then restart Home Assistant. The zip is laid out as"
+            echo "\`wiser_for_knx/...\`, so there is no renaming step."
+            echo
+            echo "### What was checked before this was published"
+            echo
+            echo "Every gate ran in the publishing job, against this exact tree rather than"
+            echo "against an earlier commit's green tick:"
+            echo
+            echo "- \`ruff check\` and \`ruff format --check\`"
+            echo "- \`pytest -q tests\` against a real Home Assistant (\`requirements-test.txt\`),"
+            echo "  plus \`compileall\`"
+            echo "- hassfest"
+            echo "- HACS integration validation"
+            echo "- the artefact carries the product and nothing of an installation"
+            echo "  (\`scripts/check_no_house_data.py\`: no controller address, MAC, KNX group"
+            echo "  address, credential or diagnostics download)"
+            echo "- the zip holds exactly the committed files, byte for byte, and its"
+            echo "  \`manifest.json\` reads \`$VERSION\`"
+            echo
+            echo "What none of that covers, and what installing a candidate is *for*: the"
+            echo "things that need a running Home Assistant and a real controller — platform"
+            echo "wiring, the dynamic add path, the registries, the backup hooks, and anything"
+            echo "that only shows up against hardware. Those are exercised by putting this on a"
+            echo "controller, which is the point of a candidate."
+            echo
+            echo "### Commits in this candidate"
+            echo
+            if [ -n "${CHANGED_SINCE:-}" ]; then
+              echo "Since \`$(git rev-parse --short "$CHANGED_SINCE")\`, the tree the previous candidate was cut from:"
+              echo
+              git log --no-merges --format='- %s (`%h`)' "${CHANGED_SINCE}..${SOURCE}"
+            elif [ -n "${PREVIOUS:-}" ]; then
+              echo "Since \`$PREVIOUS\`:"
+              echo
+              git log --no-merges --format='- %s (`%h`)' "${PREVIOUS}..${SOURCE}"
+            else
+              echo "First candidate from this repository."
+            fi
+            echo
+            echo "### Digest"
+            echo
+            echo '```'
+            echo "$SHA256  $ASSET_NAME"
+            echo '```'
+          } > "$notes"
+          echo "path=$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the pre-release
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "v${VERSION}" \
+            --title "v${VERSION}" \
+            --notes-file "${{ steps.notes.outputs.path }}" \
+            --prerelease \
+            --verify-tag \
+            "${{ steps.pkg.outputs.asset }}" \
+            dist-rc/SHA256SUMS
+          echo "published v${VERSION}"
+
+      # A nightly cadence is ~365 releases a year, so the list needs a bound or
+      # it stops being usable for the thing it is for: finding a recent build to
+      # put on a second controller.
+      #
+      # The TAG is deliberately kept when the release goes (no `--cleanup-tag`).
+      # It is 20 bytes, it is what keeps the change detection above honest, and it
+      # means a pruned candidate can still be rebuilt from the exact tree. An old
+      # tag with no release is housekeeping, not a fault.
+      - name: Prune old candidates, keeping their tags
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: "10"
+        run: |
+          set -euo pipefail
+          # Only ever candidates. A stable release, and the historical `-beta`
+          # pre-releases, are not this workflow's to delete.
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | select(.tagName | test("-rc\\.[0-9]+$")) | .tagName' \
+            | sort -V -r > all-rcs.txt
+          total="$(wc -l < all-rcs.txt)"
+          echo "$total candidate release(s); keeping the newest $KEEP."
+          if [ "$total" -le "$KEEP" ]; then
+            echo "Nothing to prune."
+            exit 0
+          fi
+          # Housekeeping must not turn a published candidate into a red run: by
+          # this point the candidate exists and is installable, and "an old asset
+          # is still there" is not a reason to go hunting for a build failure.
+          for tag in $(tail -n +"$((KEEP + 1))" all-rcs.txt); do
+            echo "pruning release $tag (tag retained)"
+            gh release delete "$tag" --yes \
+              || echo "::warning::could not delete release $tag; the next run will retry"
+          done
+
+      - name: Say that nothing was published
+        if: steps.decide.outputs.cut != 'true'
+        run: |
+          echo "No candidate was cut. Either main's tip is already released, or a"
+          echo "candidate has already been cut from this tree, or nothing under"
+          echo "custom_components/ or hacs.json has changed since the last one."
+          echo "Re-run with force=true to publish anyway."

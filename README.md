@@ -107,6 +107,14 @@ The `hacs_repository` link above takes the same parameters and works on both sid
    ```
 2. Restart Home Assistant.
 
+### Testing a release candidate (optional)
+
+Besides the stable releases, a **pre-release** `vX.Y.Z-rc.N` is published automatically whenever the code changes, so a build can be tried on a second controller before it is released. You are never offered one by accident: HACS hides pre-releases unless you ask for them, per repository.
+
+To take one: HACS → **Wiser for KNX** → ⋮ → **Redownload** → enable **Show beta versions** → pick the `-rc.N` version → **restart Home Assistant**. The restart matters — HACS writes the files, but the version already running stays loaded until Home Assistant restarts, which is why an update can look like it did nothing.
+
+A candidate has passed every automated check this project has, including a check that the published files contain no detail of any installation. What it has *not* had is time on real hardware, which is exactly what you would be helping with. To go back, pick a stable version in the same dialog and restart. Reports are welcome in [Issues](https://github.com/bartosekpetr/HomelYnk-HA/issues) — please say which `-rc` you were on.
+
 ---
 
 ## ⚙️ Configuration
