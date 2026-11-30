@@ -14,10 +14,18 @@ name: Release candidate
 # Why a pre-release and not a normal release. HACS offers a pre-release only on
 # an installation where *Show beta versions* is enabled for this repository, so
 # ordinary users are never offered a candidate, while a test controller picks it
-# up in one click with no token and no extra integration. (HACS cannot install
-# from a private repository at all: the token it obtains carries no scopes. That
-# is why candidates go here, on the product's own public repo, rather than to a
-# private mirror -- the owner's decision of 2026-11-30, SMA-318.)
+# up in one click with no token and no extra integration.
+#
+# Two channels, one build -- the owner's answer on SMA-314, 2026-11-30:
+#   * the PUBLIC pre-release here is the install path. It has to be here, because
+#     HACS cannot install from a private repository at all: the token it obtains
+#     carries no scopes, so a private-only candidate would mean a hand-unzip or
+#     an unofficial "private HACS" integration on every test controller;
+#   * the PRIVATE mirror `bartosekpetr/HomelYnk-HA-rc` gets the same tag, the
+#     same zip and the same notes, as the owner's own copy of what every
+#     candidate contained and a route onto a controller without touching HACS.
+# The mirror is an archive, not a second source of truth: it is written from this
+# job, never read by it, and a candidate is complete without it.
 #
 # 🔴 The constraint that comes with publishing on a PUBLIC repo, and it is a gate
 # rather than a note: a release asset here is world-readable permanently, and
@@ -45,9 +53,12 @@ name: Release candidate
 
 on:
   schedule:
-    # 02:23 UTC nightly. Off the hour because scheduled runs queue worst at :00,
-    # and off :41 so this does not contend with the sibling products' publishers.
-    - cron: "23 2 * * *"
+    # The owner asked for 02:00 Europe/Prague. GitHub cron is UTC only, so this
+    # is 01:07 UTC: :07 rather than :00 because scheduled runs queue worst on the
+    # hour, and 01 rather than 02 because Prague is UTC+1. It therefore lands at
+    # 02:07 local in winter and 03:07 in summer -- the DST hour does not matter
+    # for a nightly job, and chasing it would mean two crons and a guard.
+    - cron: "7 1 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -473,6 +484,70 @@ jobs:
             dist-rc/SHA256SUMS
           echo "published v${VERSION}"
 
+      # ---- the private mirror ----
+      # The owner's own copy of every candidate, in a repository nobody else can
+      # read: the same tag, the same zip, the same notes.
+      #
+      # 🪤 This needs a credential `GITHUB_TOKEN` cannot be: that token is scoped
+      # to this repository, so it cannot write to another one. `RC_MIRROR_TOKEN`
+      # is a fine-grained PAT with **Contents: read and write on HomelYnk-HA-rc
+      # and nothing else** -- it does not need, and must not be given, any access
+      # to this repository or to the controller.
+      #
+      # Until that secret exists the step warns and skips rather than failing. By
+      # this point the public candidate is published and installable, and one
+      # missing piece of one-time setup is not a build failure -- a red run on a
+      # candidate that shipped fine is how a pipeline teaches people to ignore
+      # it. If the secret IS set and the mirror then fails, that is a real fault
+      # and the run goes red, because the owner asked for this copy.
+      - name: Mirror the candidate to the private repo
+        if: steps.decide.outputs.cut == 'true'
+        env:
+          MIRROR_TOKEN: ${{ secrets.RC_MIRROR_TOKEN }}
+          MIRROR_REPO: bartosekpetr/HomelYnk-HA-rc
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_SHORT: ${{ steps.version.outputs.source_short }}
+          NOTES: ${{ steps.notes.outputs.path }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MIRROR_TOKEN:-}" ]; then
+            echo "::warning title=Private mirror not configured::v${VERSION} was published here but not mirrored to ${MIRROR_REPO}. Add a repository secret RC_MIRROR_TOKEN (a fine-grained PAT with Contents: read and write on ${MIRROR_REPO} only) and the next candidate will be mirrored. See docs/development.md."
+            exit 0
+          fi
+
+          # Push the candidate commit to `rc` as well as the tag. The tag alone
+          # would be enough for the release, but a mirror with no branch is an
+          # empty repository in the UI with nothing to browse; `rc` always holds
+          # the newest candidate's tree, and the tags hold the history.
+          git push --quiet \
+            "https://x-access-token:${MIRROR_TOKEN}@github.com/${MIRROR_REPO}.git" \
+            "HEAD:refs/heads/rc" --force
+          git push --quiet \
+            "https://x-access-token:${MIRROR_TOKEN}@github.com/${MIRROR_REPO}.git" \
+            "refs/tags/v${VERSION}"
+
+          # The private copy says plainly what it is, so a file found here in a
+          # year is not mistaken for something installable from this repo.
+          {
+            echo "Private mirror of the candidate published in"
+            echo "bartosekpetr/HomelYnk-HA at the same tag. This repository holds no"
+            echo "source -- only candidate tags, their zips, and the \`rc\` branch at"
+            echo "the newest one. HACS cannot install from here (its token carries no"
+            echo "scopes); use the public pre-release, or the attached zip by hand."
+            echo
+            cat "$NOTES"
+          } > mirror-notes.md
+
+          GH_TOKEN="$MIRROR_TOKEN" gh release create "v${VERSION}" \
+            --repo "$MIRROR_REPO" \
+            --title "v${VERSION} (candidate from ${SOURCE_SHORT})" \
+            --notes-file mirror-notes.md \
+            --prerelease \
+            --verify-tag \
+            "${{ steps.pkg.outputs.asset }}" \
+            dist-rc/SHA256SUMS
+          echo "mirrored v${VERSION} to ${MIRROR_REPO}"
+
       # A nightly cadence is ~365 releases a year, so the list needs a bound or
       # it stops being usable for the thing it is for: finding a recent build to
       # put on a second controller.
@@ -481,6 +556,11 @@ jobs:
       # It is 20 bytes, it is what keeps the change detection above honest, and it
       # means a pruned candidate can still be rebuilt from the exact tree. An old
       # tag with no release is housekeeping, not a fault.
+      #
+      # The private mirror is deliberately NOT pruned. Pruning the public list is
+      # about keeping it usable for picking a recent build; the mirror exists to
+      # be the owner's complete record of what every candidate contained, and an
+      # archive that deletes its oldest entries is not one.
       - name: Prune old candidates, keeping their tags
         if: steps.decide.outputs.cut == 'true'
         env:
