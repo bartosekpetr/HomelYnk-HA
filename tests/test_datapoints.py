@@ -10,6 +10,7 @@ installer's own language.
 import pytest
 
 from custom_components.wiser_for_knx.datapoints import (
+    DPA_ROLES,
     ROLE_ALARM,
     ROLE_BATTERY_LEVEL,
     ROLE_BATTERY_LOW,
@@ -101,6 +102,20 @@ def test_the_charger_slots_without_a_measured_answer_stay_untyped(dpa, dpt):
     command slot still reaches `select` on its enum, which `test_plan` pins.
     """
     assert datapoint_role(_dp(dpa, dpt)) is None
+
+
+def test_the_role_map_still_accounts_for_every_measured_archetype():
+    """The sum, not equality: 75 mapped + 5 reasoned omissions = 80 measured.
+
+    The widget matrix measured **80** archetypes. Five of them are deliberately
+    unmapped - the four pinned just above plus `.53`, whose polarity was never
+    driven - so this map is expected to hold the other 75 and never to be equal
+    to the measured set. The count is pinned because the matrix is regenerated
+    outside this repo: when it grows, the new rows have to be read and either
+    mapped or refused with a reason, and a silent drift in either direction is
+    what this catches. If you are changing it, change the sum here too.
+    """
+    assert len(DPA_ROLES) == 75
 
 
 def test_a_charger_status_bool_keeps_its_datapoint_type_answer():

@@ -1,10 +1,21 @@
 """Every datapoint shape the controller was measured to publish gets an entity.
 
-`MEASURED` is generated from the wiser-knx-skillset `widget-api-matrix.json`: all 47
+`MEASURED` is generated from the wiser-knx-skillset `widget-api-matrix.json`: 47
 app-exportable Touch widget types, each built three ways (mandatory slots, half the
 optional ones, all of them), read back over the local API. One row per distinct
 (function type, archetype, datapoint type, unit, writable) combination - 144 of them,
 covering 346 datapoints across 191 functions.
+
+🪤 **"47" is the widget sweep, not the whole matrix, and the gap is deliberate.** That
+file has since been regenerated and holds **49** types: `se-energy` and `se-charger`
+arrived with the controller's energy app, and they were measured in a scratch object
+bank rather than through the three-way sweep, so their 14 datapoints are recorded in a
+differently shaped block that yields no row here. Their ten archetypes are covered
+instead by `test_datapoints.py` (five roles plus the five deliberate omissions) and by
+`test_plan.py`'s two energy-app functions. So the invariant to re-check after a
+regeneration is **75 mapped + 5 reasoned omissions = 80 measured archetypes**, not
+equality between this list and the matrix - and the count above is the sweep's, which is
+why it does not move when the matrix grows a type measured another way.
 
 The claim under test is the one the whole v0.8.0 scope rests on: **no datapoint the
 controller exports is invisible in Home Assistant**. A row with no role would become a

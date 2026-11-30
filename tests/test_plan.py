@@ -398,6 +398,68 @@ def test_a_gauge_named_after_a_device_type_is_still_one_sensor():
     assert plan[PLATFORM_SENSOR][0]["role"] == "value"
 
 
+# --- the Multi Sensor, which is where a temperature belongs -----------------
+#
+# A gauge cannot carry a temperature (no temperature in its `gauge-device`
+# enum, so the tests above give it `value` and no device class, on purpose).
+# The tile that can is `se-co2-humidity`, the firmware's Multi Sensor, and it
+# publishes `fct.airQuality`. The two shapes below are the measured arms of
+# that comparison (2026-11-28, scratch bank, torn down): a Multi Sensor with
+# only its temperature object bound, and one with all three.
+#
+# These are pinned because the neighbouring wizard now *generates* this widget
+# for every single-GA DPT 9.001 in an imported ETS project, so the owner's
+# room temperatures will arrive through this path in bulk rather than one at a
+# time. Nothing here needed a code change - the point is that it stays true.
+
+
+def test_a_multi_sensor_carrying_only_a_temperature_is_one_temperature_sensor():
+    """`se-co2-humidity` with just `temperature-value` bound, measured arm A.
+
+    The record names the function type, the datapoint type and the unit but
+    **not** the archetype, so both readings are pinned: the `dpa.399.56` the
+    three-slot arm publishes for that slot, and an archetype this role map has
+    never seen. They have to agree, because `dpt.valueTemp` alone is enough -
+    and that is what keeps a temperature a temperature if the slot's archetype
+    ever turns out to differ when it is the only one bound.
+    """
+    for types in (
+        ["dic:dpa.399.56", "urn:knx:dpt.valueTemp"],
+        ["dic:dpa.0.0", "urn:knx:dpt.valueTemp"],
+    ):
+        plan = plan_entities(
+            _func(
+                "f1",
+                ["urn:knx:fct.airQuality"],
+                _dp("temp", *types, unit="C", value="21.5"),
+            )
+        )
+        assert list(plan) == [PLATFORM_SENSOR]
+        assert _keys(plan, PLATFORM_SENSOR) == ["temp"]
+        assert plan[PLATFORM_SENSOR][0]["role"] == "temperature"
+        assert plan[PLATFORM_SENSOR][0]["diagnostic"] is False
+
+
+def test_a_multi_sensor_with_all_three_objects_types_each_of_them():
+    """Measured arm B: one function, three read-only quantities, no composite."""
+    plan = plan_entities(
+        _func(
+            "f1",
+            ["urn:knx:fct.airQuality"],
+            _dp("co2", "dic:dpa.65534.51", "urn:knx:dpt.airQuality", unit="ppm"),
+            _dp("hum", "dic:dpa.337.51", "urn:knx:dpt.humidity", unit="%"),
+            _dp("temp", "dic:dpa.399.56", "urn:knx:dpt.valueTemp", unit="C"),
+        )
+    )
+
+    assert list(plan) == [PLATFORM_SENSOR]
+    assert {spec["datapoint_id"]: spec["role"] for spec in plan[PLATFORM_SENSOR]} == {
+        "co2": "co2",
+        "hum": "humidity",
+        "temp": "temperature",
+    }
+
+
 def test_a_charger_function_becomes_its_nine_datapoint_entities():
     """`se-charger`, measured 2026-11-22: one writable slot and eight readings.
 
