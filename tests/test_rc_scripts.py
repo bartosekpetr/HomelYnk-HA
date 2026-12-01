@@ -207,3 +207,30 @@ def test_the_tree_this_repository_would_publish_is_clean_today():
     paths = [REPO_ROOT / p for p in tracked.split("\0") if p]
     assert paths, "custom_components has no tracked files"
     assert check(paths) == []
+
+
+def test_a_redacted_ha_diagnostics_download_is_refused(tmp_path):
+    """SMA-334: HA names it `config_entry-<domain>-<id>.json`, with no "diagnostics"
+    in it, and a redacted one has none of the shapes the content scan looks for."""
+    pkg = tmp_path / "wiser_for_knx"
+    pkg.mkdir()
+    (pkg / "manifest.json").write_text('{"domain": "wiser_for_knx"}')
+    assert check([tmp_path]) == []
+    rooms = ", ".join(f'"light.room_{i}"' for i in range(12))
+    (pkg / "config_entry-wiser_for_knx-0123abcd.json").write_text(
+        '{"entities": [' + rooms + '], "host": "**REDACTED**"}'
+    )
+    assert any("config_entry-wiser_for_knx" in f for f in check([tmp_path]))
+
+
+def test_json_outside_the_allowlist_and_entity_id_dumps_are_refused(tmp_path):
+    pkg = tmp_path / "wiser_for_knx"
+    (pkg / "translations").mkdir(parents=True)
+    (pkg / "translations" / "cs.json").write_text("{}")
+    (pkg / "notes.json").write_text('{"a": 1}')
+    findings = check([tmp_path])
+    assert len(findings) == 1 and "notes.json" in findings[0]
+    (pkg / "notes.json").unlink()
+    ids = " ".join(f"sensor.s{i}" for i in range(11))
+    (pkg / "services.yaml").write_text(f"# {ids}\n")
+    assert any("distinct entity IDs" in f for f in check([tmp_path]))

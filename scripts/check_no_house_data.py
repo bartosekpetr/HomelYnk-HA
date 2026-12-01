@@ -67,9 +67,28 @@ FORBIDDEN_NAMES = (
     re.compile(r"^touch_backup.*\.json$", re.I),
     re.compile(r"^live_.*\.json$", re.I),
     re.compile(r".*diagnostics.*\.json$", re.I),
+    # Home Assistant names a diagnostics download `config_entry-<domain>-<id>.json`
+    # (`DiagnosticsType.CONFIG_ENTRY`), with no "diagnostics" in it. SMA-334.
+    re.compile(r"^(config_entry|device)-.*\.json$", re.I),
     re.compile(r"^ha_binding\.json$", re.I),
     re.compile(r".*\.(zip|bin|pem|crt|key|p12|pfx|sqlite|db)$", re.I),
 )
+
+# The only JSON the product ships. Allowlisted rather than merely suffix-allowed,
+# because a *redacted* diagnostics download carries none of the shapes the content
+# scan looks for and all of the house's labels. `translations/*.json` is allowed by
+# directory so a new language does not need a code change here.
+ALLOWED_JSON_NAMES = frozenset({"manifest.json", "strings.json", "hacs.json"})
+ALLOWED_JSON_DIRS = frozenset({"translations"})
+
+# A data file listing many entity ids is an export of an instance. The shipped
+# strings legitimately mention a handful of domains, so the bar is a count.
+ENTITY_ID_LIMIT = 10
+_ENTITY_ID = re.compile(
+    r"\b(?:light|switch|sensor|binary_sensor|cover|climate|lock|select|number|button|"
+    r"scene|fan|update|device_tracker)\.[a-z0-9_]*[a-z0-9]\b"
+)
+_DATA_SUFFIXES = frozenset({".json", ".yaml", ".yml"})
 
 # Content scanning is skipped for these: they are not text, and the file and
 # name gates above already cover them.
@@ -199,6 +218,20 @@ def check(roots: list[Path]) -> list[str]:
                 f"{sorted(ALLOWED_SUFFIXES)} -- a candidate carries code, not data"
             )
             continue
+        if (
+            path.suffix.lower() == ".json"
+            and name.lower() not in ALLOWED_JSON_NAMES
+            and path.parent.name not in ALLOWED_JSON_DIRS
+        ):
+            findings.append(
+                f"{path}: JSON file outside the allowlist "
+                f"{sorted(ALLOWED_JSON_NAMES)} and translations/ -- a candidate "
+                "carries code, not data"
+            )
+            continue
+        if ".storage" in path.parts:
+            findings.append(f"{path}: inside a Home Assistant .storage directory")
+            continue
         if path.suffix.lower() in BINARY_SUFFIXES:
             continue
         try:
@@ -207,6 +240,13 @@ def check(roots: list[Path]) -> list[str]:
             findings.append(f"{path}: not UTF-8 text, so its content cannot be checked")
             continue
         findings.extend(scan_text(text, str(path)))
+        if path.suffix.lower() in _DATA_SUFFIXES:
+            ids = set(_ENTITY_ID.findall(text))
+            if len(ids) > ENTITY_ID_LIMIT:
+                findings.append(
+                    f"{path}: {len(ids)} distinct entity IDs in a data file "
+                    "-- this looks like an export of an instance"
+                )
     if not seen:
         # A gate that passes because it looked at nothing is the failure mode this
         # project has been bitten by: prove the instrument can see something.
