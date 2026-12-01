@@ -1,7 +1,9 @@
 # Architecture
 
-Diagram current as of `56d5d1a` — 2026-12-01. Kept current by the diagram-upkeep routine
-(SMA-250, SMA-339). Range checked: `92bb288..56d5d1a`.
+Diagram current as of `1dd6f0a` — 2026-12-01. Kept current by the diagram-upkeep routine
+(SMA-250, SMA-339, SMA-303). Range checked: `56d5d1a..1dd6f0a` — **no revision**: the one commit
+in it is this document's own previous revision, so nothing below was re-derived. The two Mermaid
+blocks were re-parsed (2 blocks, 0 failures) to confirm the file still validates unchanged.
 
 🔴 **This revision adds a component nobody in this repo has to act for, and it publishes to the
 whole internet.** `.github/workflows/release-candidate.yml` (`91bc632`) is a nightly job that
