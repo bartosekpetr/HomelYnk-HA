@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-01
+
+Everything that had accumulated since 0.9.2, promoted to a stable release. The
+one change worth updating for is the **Delete device** button: empty leftover
+devices could not be removed from the registry at all before this, and the fix
+needs a Home Assistant restart to take effect, not just an update.
+
+This tree has been through the nightly candidate channel twice (`0.10.0-rc.1`
+and `-rc.2`) and every automated gate the project has.
+
 ### Added
 
 - **Release candidates can now be installed for testing.** Whenever the code
@@ -50,6 +60,22 @@ All notable changes to this project are documented in this file.
   controller is unreachable or has not been read yet nothing is offered at all
   rather than everything. Nothing is ever deleted automatically; the button is
   yours to press.
+
+### Fixed
+
+- **A failed backup no longer puts the controller's address in its error
+  message.** The underlying network error's text names the host it was talking
+  to, and that message is reported on the *Last backup* sensor and included in
+  the diagnostics download — both of which redact the controller's address
+  everywhere else. A failed backup now names the endpoint it was asking for and
+  the kind of failure, which is what diagnosing one actually needs.
+
+- **An oversized push callback is now refused while it is being read.** The
+  callback body is size-limited before its signature can be checked, but the
+  limit was applied to the declared length and then to what had arrived. A
+  request sent in chunks declares no length, so the read is now capped as it
+  goes rather than measured afterwards. Nothing legitimate comes close to the
+  limit; this closes the gap for a request that is not legitimate.
 
 ### Documentation
 
