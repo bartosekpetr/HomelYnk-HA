@@ -1,9 +1,63 @@
 # Architecture
 
-Diagram current as of `92bb288` — 2026-11-29. Kept current by the diagram-upkeep routine
-(SMA-250). Range checked: `c153626..92bb288`. **This revision has a load-bearing correction, and it
-is not a new component — it is two one-line reads of the wrong field, and a controller resource
-this page never knew was counted.** `POST /subscribe` answers 200 with a list of **datapoint** rows,
+Diagram current as of `56d5d1a` — 2026-12-01. Kept current by the diagram-upkeep routine
+(SMA-250, SMA-339). Range checked: `92bb288..56d5d1a`.
+
+🔴 **This revision adds a component nobody in this repo has to act for, and it publishes to the
+whole internet.** `.github/workflows/release-candidate.yml` (`91bc632`) is a nightly job that
+reads the tag graph and, when `main` has moved under `custom_components/` or `hacs.json`, cuts a
+**public GitHub pre-release** `vX.Y.Z-rc.N`. So for the first time on this page **a build can
+reach an installation with no human cutting a release.** Everything in the EXTERNAL box of
+[§1](#1-master-diagram--ascii) until now either sat still (a hand-cut release) or only reported
+(CI); this one ships. Three facts about it are load-bearing and none of them is the version
+number. It **never writes to `main`** — the `manifest.json` bump lives on a detached commit that
+only the tag keeps reachable, which is what lets `AGENTS.md` §6's "do not bump the manifest" rule
+stand while still giving HACS a tag whose manifest agrees with it. Its change detection **is the
+tag graph**: a candidate commit's *first parent* is the commit it was cut from, so there is no
+state file that can drift, and an old `-rc` tag whose release was pruned is the detector rather
+than litter. And `scripts/check_no_house_data.py` is a **gate, not a lint**, because a release
+asset on a public repository is world-readable permanently and deleting it does not unpublish it
+— the artefact is built with `git archive` so only committed files can be in it, and the gate
+then reads the *result*, because this repo's own lesson is that a filename list cannot see a
+value pasted into a file it does commit. Drawn into both master diagrams, edges 1a–1e,
+[§3](#3-components-and-responsibilities), [§5](#5-per-component-in--out),
+[§6](#6-change-exposure), [§7](#7-failure-attribution) and [§8](#8-confidence).
+
+✅ **It has published once, and that is read off the GitHub API rather than off the workflow
+file**: `v0.10.0-rc.1`, `prerelease: true`, `draft: false`, published 2026-12-01T06:10:23Z. So
+edge 1a is `observed-only` one day after it was written, not `inferred`. 🪤 That first run was a
+manual `workflow_dispatch`, because **GitHub silently dropped the cron's first slot** on a repo
+whose `Validate` workflow was running normally — read a missed *first* scheduled slot as GitHub
+being best-effort, not as a broken file.
+
+Two further things this revision draws, and both are boundary corrections rather than new
+components. **(a) This integration can *permit* a removal, for the first time.**
+`async_remove_config_entry_device` (`d3206dd`) is what puts Home Assistant's **Delete device**
+button on a device page at all — without it `config/device_registry/remove_config_entry`
+refuses, which is why 40 empty leftover devices could not be deleted on the one real
+installation. It is emphatically **not** the entity sweep [§4](#4-the-load-bearing-data-path)
+item 6 forbids: it decides nothing, deletes nothing and answers only Home Assistant's "may the
+user delete this device?" question, with the user still pressing the button. Its two refusals
+carry more than its permission — an **empty** exported set refuses, because a cold or failed poll
+knows no function ids and answering yes there would offer to delete every device on the
+installation, and the controller device refuses, because deleting the entry is how that goes.
+Drawn as edge 63, and as the one sanctioned exit in [§4](#4-the-load-bearing-data-path) item 6.
+**(b) 🔴 `fct.power` publishes a value whose scale is set by free text the API never shows you.**
+Measured upstream 2026-11-27 and corrected 2026-11-28: the controller derives an exponent from
+the group object's own `units` string and publishes the **base** unit, so a DPT 13.013 object
+labelled `kWh` publishes a raw `7` as **`7000`** while `attributes.unit` reads `Wh` — and in a
+one-object A/B with nothing changed but that text the published value moved `7000` → `7` while
+the unit, the datapoint id and the `@type` all stood still. That is the sharpest silent transform
+on this page: item 10's "values are already in engineering units" is still true, and *which*
+engineering unit is a controller-side editorial decision with **no API-visible discriminator**.
+What it buys is a negative rule — **never add a 1000× correction**, there is nothing to key one
+on — and it is why the five new `dpa.65531.*` quantity rows carry statistics and no unit. Drawn as
+edge 52a and into item 10.
+
+The revision before this one (`92bb288`, range `c153626..92bb288`) had a load-bearing correction
+of its own, and it is still the shape of the push path. **It was not a new component — it was two
+one-line reads of the wrong field, and a controller resource this page never knew was counted.**
+`POST /subscribe` answers 200 with a list of **datapoint** rows,
 not with the subscription object the specification describes: the subscription id exists only inside
 `data[n].relationships.datapointSubscription.links.related`. `subscription_id_from_response` was
 returning `data[0].id` — the first *datapoint's* id, a well-formed UUID that no
@@ -70,7 +124,16 @@ controller-side the same day and confirmed by the owner, so those 44 values are 
 of a value cache that has never been told anything. It stays in [§7](#7-failure-attribution) so that
 nobody debugs it in this repo, and the repair is a wire.
 
-Deliberately **not** revised for: `28a9ea2` (the v0.9.1 release — `manifest.json`'s version is not a
+Deliberately **not** revised for, in this range: `5518634` and `28a9ea2`-style release commits
+(`manifest.json`'s version is not a claim this page makes, though [§6](#6-change-exposure) now
+carries what v0.9.2 *verified*), `b985407` and `2c830a2` (`README.md` and `AGENTS.md`, with their
+findings folded into [§7](#7-failure-attribution)), and the `docs/controller-api.md` additions,
+whose measurements are summarised here and cited rather than copied. Note again that two commits
+inside the range — `2442a0b` and `9c61b25` — revised this page without moving the baseline line,
+so the subscription ceiling's measured value and the not-on-the-bus answer were already here
+before this run and are untouched by it.
+
+Deliberately **not** revised for, in the previous range: `28a9ea2` (the v0.9.1 release — `manifest.json`'s version is not a
 claim this page makes), and `c3fcc93` / `31a61ca` / `b55235e` / `96a51f3` / `6052dac`, which are
 `AGENTS.md`, `README.md` and [docs/controller-api.md](controller-api.md) edits — though the
 *findings* in the last three are folded into [§7](#7-failure-attribution) and
@@ -120,12 +183,13 @@ silence, not a second fault.
 
 Subject: the `wiser_for_knx` custom integration and the whole path between Home Assistant and
 a Wiser for KNX controller — config flow and options, the coordinators, the API client, the
-role map and the entity plan, all ten entity platforms, the backup manager, and the KNX IoT
+role map and the entity plan, all ten entity platforms, the backup manager, the two CI
+workflows and the candidate channel that publishes a build, and the KNX IoT
 3rd Party API contract
 (`schneider_knx_iot_3rdparty_v1_openapi.json`, [docs/controller-api.md](controller-api.md)).
 
-Everything here is derived from the code, `manifest.json`, `hacs.json`, the CI workflow and the
-measurement write-ups already in this repo and in `bartosekpetr/wiser-knx-skillset` — **a private
+Everything here is derived from the code, `manifest.json`, `hacs.json`, the two CI workflows and
+the measurement write-ups already in this repo and in `bartosekpetr/wiser-knx-skillset` — **a private
 repository, and one its own 2026-11-23 audit found carrying live controller credentials, so it is
 unpublishable rather than merely unpublished**. A measurement quoted here therefore has to stand
 on its own description, and nothing may be copied out of it verbatim; there is no link a reader
@@ -147,7 +211,9 @@ different kinds and the difference is the point: the registry × export join is 
 (it has since run; see below), while colour
 temperature's absence is **measured** — the skillset's widget rig enumerates the controller's own
 widget catalogue and builds *every* type in it with all optional slots populated, 47 types and 269
-distinct slots, which makes it an enumeration rather than a sample. The rows added or re-graded on
+distinct slots, which makes it an enumeration rather than a sample — **and that matrix was
+regenerated and re-checked on 2026-11-30 at 49 types and 281 slots, with the conclusion
+unchanged**, so it is now carried by a wider survey rather than weakened by one. The rows added or re-graded on
 **2026-11-29** are the first on this page whose evidence is the owner's **own running Home
 Assistant** rather than a rig or a read of the code: a diagnostics download and an entity list
 (2026-11-28 and 2026-11-29), that installation's Home Assistant log, and a hand-driven
@@ -155,10 +221,15 @@ Assistant** rather than a rig or a read of the code: a diagnostics download and 
 the Wiser agent on the owner's instruction, written up in [docs/controller-api.md](controller-api.md)
 §3d–§3e and `AGENTS.md` §6, and summarised here. 🪤 That round also **repaired** that installation by
 deleting 25 leaked subscriptions, which makes it the one piece of evidence behind this page that was
-not read-only with respect to a live system; it is cited here, never re-run from here. **Nothing in
-any revision of this page has touched a controller, a Home Assistant or the network** — this
-document is assembled from code, config and other people's dated measurements, and that is the whole
-basis of [§8](#8-confidence).
+not read-only with respect to a live system; it is cited here, never re-run from here. The rows
+added on **2026-12-01** are a plain read of `.github/workflows/release-candidate.yml`,
+`scripts/rc_version.py` and `scripts/check_no_house_data.py`, plus **one network call this
+revision did make and the earlier ones did not**: `GET /repos/bartosekpetr/HomelYnk-HA/releases`,
+which is how the `v0.10.0-rc.1` row and the `prerelease` flags in [§6](#6-change-exposure) are
+measured rather than taken from prose. That is a read of a public repository, not of a device.
+**No revision of this page has touched a controller or a Home Assistant** — this document is
+assembled from code, config, the public release list and other people's dated measurements, and
+that is the whole basis of [§8](#8-confidence).
 
 The single most important thing on this page: **the integration owns almost nothing of what a
 user sees.** Which devices exist, which channels are exported, what a value means and whether a
@@ -177,16 +248,50 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
   | distribution channel |  | validate.yml  (CI only)    |  | disable_export            |
   | reads a PUBLISHED    |  | ruff==0.17.3, pytest,      |  | the real source of truth, |
   | release; a tag alone |  | compileall, hassfest@master|  | NOT readable over either  |
-  | is invisible (1)     |  | hacs/action@main, nightly  |  | API                       |
-  +----------+-----------+  +----------------------------+  +------------+--------------+
-        (1)  | installs custom_components/wiser_for_knx               (2)| gates export
-             v                                                           |
+  | is invisible (1).    |  | hacs/action@main, nightly  |  | API                       |
+  | A PRE-release is     |  +----------------------------+  +------------+--------------+
+  | offered ONLY where   |                                            (2)| gates export
+  | beta versions are ON |                                               |
+  | for this repo - so a |                                               |
+  | candidate reaches a  |                                               |
+  | test box and nobody  |                                               |
+  | else (1a)            |                                               |
+  +--------^-------+-----+                                               |
+           |       |                                                     |
+      (1b) |       +-----------------------+ (1) installs                |
+           |                               |     custom_components/      |
+  +--------+---------------------------+   |     wiser_for_knx           |
+  | release-candidate.yml   (1a..1e)   |   |                             |
+  | NIGHTLY 01:07 UTC, or by hand.     |   |                             |
+  | The first thing on this page that  |   |                             |
+  | SHIPS WITH NOBODY ACTING: it cuts  |   |                             |
+  | a PUBLIC PRE-RELEASE vX.Y.Z-rc.N   |   |                             |
+  | from main's tip.                   |   |                             |
+  | It NEVER writes main - the         |   |                             |
+  | manifest bump is a DETACHED commit |   |                             |
+  | only the tag keeps reachable.      |   |                             |
+  | Detection IS the tag graph (a      |   |                             |
+  | candidate's FIRST PARENT): no      |   |                             |
+  | state file to drift, and an old    |   |                             |
+  | rc tag whose release was pruned    |   |                             |
+  | IS the detector, not litter (1e).  |   |                             |
+  | Six gates, then the artefact from  |   |                             |
+  | git archive ONLY (committed files  |   |                             |
+  | - a dirty workspace cannot reach   |   |                             |
+  | it), then check_no_house_data.py   |   |                             |
+  | reads what that produced (1c).     |   |                             |
+  | A PUBLIC ASSET IS PERMANENT:       |   |                             |
+  | deleting it does not unpublish it. |   |                             |
+  | Private mirror: written, never     |   |                             |
+  | read, never pruned (1d)            |   |                             |
+  +------------------------------------+   |                             |
+                                           v                             |
  +============================ HOME ASSISTANT PROCESS =====================|===========+
  |                                                                        |           |
  |  HA-OWNED SURFACES                                                     |           |
  |  zeroconf (3)   dhcp (4)   user "Add integration" (5)                  |           |
  |  config entry store: data + options (6,7,8)   entity registry (11,12)  |           |
- |  device registry (10,11)   issue registry (13)   service registry (14) |           |
+ |  device registry (10,11,63)  issue registry (13)  service registry (14)|           |
  |  HA backup subsystem (16)  HA executor (18,21)  shared aiohttp session (20)        |
  |  reauth trigger (9)  <config>/wiser_backups/ (17)  diagnostics API (59)|           |
  |      |                                                                 |           |
@@ -195,12 +300,14 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
  |  |     config_flow.py      |  (6) creates    |        __init__.py        |         |
  |  | user|zeroconf|dhcp ->   |---------------->| migrate v1->v2->v3 (7)    |         |
  |  | credentials ->          |  entry, then    | setup / unload / remove   |         |
- |  | [trust_certificate] ->  |  (8) reload     | deletes no entity (12)    |         |
- |  | backup -> entry         |<----------------| create_backup svc (14,15) |         |
- |  | options flow, reauth (9)|                 | initial-backup task       |         |
- |  +-----------+-------------+                 +--+------+--------+--------+         |
- |        (30)  | uses tls, identity,       (23)|  (24)|   (25)|   (22)|              |
- |              | backup_utils, api            |      |        |       |              |
+ |  | [trust_certificate] ->  |  (8) reload     | create_backup svc (14,15) |         |
+ |  | backup -> entry         |<----------------| initial-backup task       |         |
+ |  | options flow, reauth (9)|                 | deletes no entity (12),   |         |
+ |  +-----------+-------------+                 | but MAY PERMIT A USER to  |         |
+ |        (30)  | uses tls, identity,           | DELETE a dead device (63) |         |
+ |              | backup_utils, api         (23)+--+------+--------+--------+         |
+ |              |                               |  (24)|   (25)|   (22)|              |
+ |              |                              |      |        |       |              |
  |              |                              v      v        v       |              |
  |              |       +-----------------------+  +---------+  +-----------+         |
  |              |       |    coordinator.py     |  | health  |  | backup.py |         |
@@ -226,8 +333,11 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
  |              |        |     |             |                        |                |
  |              |        v     v             |(32,33,34,35,36)        |                |
  |              | widgets.py  datapoints.py  |                        |                |
- |              | classify    dpa -> role     |                        |               |
- |              |   (fct URN)   (slot role)  |                        |                |
+ |              | classify    dpa -> role =  |                        |                |
+ |              | (fct URN)   the SLOT. 75 of|                        |                |
+ |              |             80 measured, 5 |                        |                |
+ |              |             refused; energy|                        |                |
+ |              |             gets NO unit   |                        |                |
  |              |                   +--------+--+--------+------+     |                |
  |              |                   v           v        v      v     |                |
  |              |        light switch cover climate lock  sensor binary_sensor         |
@@ -249,14 +359,18 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
  |                          | api_base regex-guarded     |     +--------+---------+    |
  |                          | TLS mode fixed per client  |              |              |
  |                          | refusal body -> status +   |              |              |
- |                          |   detail (for the sensor)  |              |              |
+ |                          |   detail (for the sensor); |              |              |
+ |                          | an ERROR STRING is egress: |              |              |
+ |                          |   no host in a backup fail |              |              |
  |                          +------------+---------------+              |              |
  |                                       | (40..48, 53)                 | (49)         |
  |   +-------------------------------------------------------------+                   |
  |   |                      push.py  (53..56)                      |                   |
  |   | WiserKnxPushManager: owns the subscription, the webhook HA  |                   |
  |   | answers on, the signing secret and the fallback to polling. |                   |
- |   | A frame: verify X-Callback-Signature -> filter by datapoint |                   |
+ |   | A frame: read it under a 64 KiB CAP (a chunked POST has     |                   |
+ |   | no Content-Length, so the READ is bounded, not measured     |                   |
+ |   | after), verify X-Callback-Signature -> filter by datapoint  |                   |
  |   | id -> coordinator.async_apply_push_values -> listeners.     |                   |
  |   | THE POLL NEVER STOPS: 300 s while callbacks arrive,         |                   |
  |   | scan_interval the moment they do not (push fails SILENT).   |                   |
@@ -340,6 +454,9 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
  |   datapoint write --(51)--> CONTROL group object --> KNX bus --> actuator           |
  |   datapoint value <--(52)-- STATUS  group object <-- actuator <-- KNX bus           |
  |   ^ the same single datapoint. Read slot and write slot are different objects.      |
+ |   ^ and a fct.power value is SCALED BY THE OBJECT'S free-text `units`, then         |
+ |     published in the BASE unit. NOTHING in the payload moves when that text         |
+ |     does, so the scale is unknowable from here (52a). Never add a 1000x fix.        |
  +=====================================================================================+
 ```
 
@@ -347,7 +464,12 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
 
 | # | From | To | Direction / carries |
 |---|---|---|---|
-| 1 | GitHub release + HACS | user's `custom_components/` | one-way, out-of-band install/update, **gated on a published release**: HACS reads releases, so a pushed tag with no release — or a draft, or a pre-release — reaches nobody |
+| 1 | GitHub release + HACS | user's `custom_components/` | one-way, out-of-band install/update, **gated on a published release**: HACS reads releases, so a pushed tag with no release — or a draft — reaches nobody, and a **pre-release** reaches only an installation with *Show beta versions* enabled for this repository. 🪤 Read that flag off the API rather than off the version string: `v0.9.1` was *intended* as a stable release and GitHub reports `prerelease: true` on it, while `v0.8.0-beta.2` was published as a **normal** release and reached an installation that had the setting off |
+| 1a | `.github/workflows/release-candidate.yml` | GitHub pre-release `vX.Y.Z-rc.N` → HACS → a test controller | **the first edge on this page that ships a build with nobody in this repo acting.** Nightly at 01:07 UTC (plus `workflow_dispatch`), and it cuts only when `main`'s tip is not already released, no candidate was cut from this exact tree, and something under `custom_components/` or `hacs.json` moved since the last one. Its answer to all three comes out of the **tag graph** — a candidate commit's *first parent* is the commit it was cut from — so there is no state file to drift out of step with reality |
+| 1b | the same job | the tag, then the release object | **two writes, in that order, and neither is to `main`.** The `manifest.json` bump is committed on a **detached** commit that only the annotated tag keeps reachable, because HACS reads the repository tree at the tag and Home Assistant shows what `manifest.json` says — a tag whose manifest still read the last stable version would install as that version and be indistinguishable from it in the UI. `main` is never written, which is what lets `AGENTS.md` §6's "do not bump the manifest" rule hold at the same time |
+| 1c | `git archive` of the candidate commit → `scripts/check_no_house_data.py` | the release asset | **a gate on a permanent, world-readable publication.** Two layers, and the order is the point: the artefact comes from `git archive` so only *committed* files can be in it (a dirty workspace, a dump, a `__pycache__` the gates just created cannot be swept in), and the script then reads **what that produced** — because this repo's own lesson is that a filename list cannot see a controller address pasted into a file it does commit. Gate 6 then unzips the asset and compares every file byte-for-byte against the commit, and checks the packaged manifest reads the candidate version |
+| 1d | the same job | `bartosekpetr/HomelYnk-HA-rc` (private) | write-only mirror of the same tag, zip and notes, as the owner's complete record. **Written by this job and never read by it**, so a candidate is complete without it; it needs `RC_MIRROR_TOKEN` because `GITHUB_TOKEN` cannot reach another repository, and without that secret the step **warns and skips** rather than failing a candidate that already shipped. Deliberately never pruned |
+| 1e | the same job | the public release list | prune to the newest 10 candidate *releases* while **keeping every tag**. The retained tag is not litter: it is the change detector of edge 1a, and it means a pruned candidate can still be rebuilt from the exact tree. A failed delete warns rather than reddening a run whose candidate is already published |
 | 2 | Touch widget config | controller export engine | one-way; decides what the API publishes |
 | 3 | HA zeroconf | `config_flow.async_step_zeroconf` | push; IP, hostname, port, properties |
 | 4 | HA dhcp | `config_flow.async_step_dhcp` | push; IP + MAC (OUI-matched) |
@@ -399,10 +521,11 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
 | 50 | Touch config | 3rd Party API | gated and asynchronous; see §4 |
 | 51 | datapoint write | CONTROL group object → KNX bus → actuator | write direction |
 | 52 | STATUS group object | datapoint value | read direction; may never follow 51 |
+| 52a | the group object's free-text `units` field | the **scale** of a `fct.power` datapoint's published value | 🔴 **a transform with no discriminator anywhere in the payload, and the only one on this page that cannot be detected from Home Assistant at all.** The controller derives an exponent from that text (`w`, `kw`, `kwh`, `mwh`, …) and publishes the **base** unit, so a DPT 13.013 object labelled `kWh` publishes a raw `7` as `7000` with `attributes.unit` reading `Wh`. Measured by changing nothing but that text on one object: the value moved `7000` → `7` while the unit, the datapoint id and the `@type` all stood still. Two negatives follow and both are rules: **never derive an energy unit from the DPT** (13.013 is natively kWh and is published as Wh), and **never add a 1000× correction** — there is nothing to key one on. It is why the five `dpa.65531.*` quantity roles carry statistics and no unit |
 | 53 | `push.WiserKnxPushManager` | `POST {api_base}/subscribe` | write; registers the callback URL, a fresh per-entry secret and every exported datapoint id. Re-asserted on startup, when the exported set grows, after delivery stops, and on a slow beat. **The subscription table is a counted resource with a ceiling** — a full one answers `503` with `"There is too many subscriptions. Free some to unblock"` in its body, which is the only reason this edge has ever failed in the field. 🪤 Its `200` is **not** the subscription object the spec describes: the body is a list of *datapoint* rows and the id of the thing just created exists only in `data[n].relationships.datapointSubscription.links.related`. `data[0].id` is a **datapoint** id |
 | 53a | `push` | `GET {api_base}/subscriptions` | read; **orphan reconciliation only** — a record whose callback *path* is this entry's is deleted before a new one is made, and a record whose url cannot be read is left alone rather than deleted on a guess. 🪤 This firmware reports that url in **`attributes`**; its `meta` carries only `{"type": "subscribe.datapoint"}`. Reading `meta.url` — the shape the spec and this page's own earlier text described — matched nothing, so for as long as push has existed this edge was a **silent no-op** |
-| 53b | `push` | `DELETE {api_base}/subscriptions/{id}` | write; on unload, on reload and before every re-assert. **404 counts as success on purpose** ("a record that is already absent is the state the caller wanted"), which is what made the two misreads above invisible: given a datapoint's id this edge answered 404 and reported a clean teardown, every time. A record left behind makes the controller POST at a dead listener for ever **and consumes one of the finite slots in edge 53** — measured at 25 records on one installation, each delivering all 44 datapoints under its own secret, so 24 of every 25 frames could not verify |
-| 54 | controller delivery daemon | HA webhook → `push._async_handle_callback` | **inbound, and the only edge that crosses the boundary in that direction.** Unauthenticated by necessity (the controller speaks HTTP Basic, not HA auth), so the gate is `X-Callback-Signature` + `local_only`. Always answers 200 |
+| 53b | `push` | `DELETE {api_base}/subscriptions/{id}` | write; on unload, on reload and before every re-assert. **404 counts as success on purpose** ("a record that is already absent is the state the caller wanted"), which is what made the two misreads above invisible: given a datapoint's id this edge answered 404 and reported a clean teardown, every time. A record left behind makes the controller POST at a dead listener for ever **and consumes one of the finite slots in edge 53** — measured at 25 records on one installation, each delivering all 44 datapoints under its own secret, so 24 of every 25 frames could not verify. ✅ **Both reads are now verified against the firmware that broke them**, in the field rather than by a code review: on v0.9.2 the pre-subscribe reconcile found and deleted the whole leaked pile with no hand deletion, and `GET /subscriptions` answered **exactly 1 record** an hour and a half later across the update's own restart — where the unfixed build took the count 1 → 2 on a single config-entry reload |
+| 54 | controller delivery daemon | HA webhook → `push._async_handle_callback` | **inbound, and the only edge that crosses the boundary in that direction.** Unauthenticated by necessity (the controller speaks HTTP Basic, not HA auth), so the gate is `X-Callback-Signature` + `local_only`. Always answers 200. 🪤 The signature can only be checked once the whole body is buffered, so the **size is bounded before the credential is**, and since `025f226` the bound is on the *read itself*: a chunked POST carries no `Content-Length`, so the pre-read length check was no bound at all and the loop now stops one byte past `MAX_CALLBACK_BODY` (64 KiB) instead of measuring afterwards. An unauthenticated inbound endpoint is the one place on this page where "check the size after reading" is a different statement from "check the size" |
 | 55 | `push` | `coordinator.async_apply_push_values` | per frame; patches the value and notifies listeners. **Never** `async_set_updated_data`, which would reset the poll timer |
 | 56 | `coordinator._check_push_delivery` | `push.async_delivery_stopped` | the liveness signal, and the only one that exists: a backstop poll finding values no callback reported |
 | 57 | `push` | `coordinator.async_set_push_cadence` | switches the poll between the 300 s backstop and `scan_interval`. Never switches it off |
@@ -411,6 +534,7 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
 | 60 | entity registry + device registry + `hass.states` | `diagnostics.py` | read. The registry is the authority on **what exists**, which is the one thing a screenshot of the device page cannot distinguish from a fresh install: an entity that was created and then stopped being exported is still a row. **This is also where the system's only cross-check happens** — `diagnostics_utils.stale_entities` joins these unique ids against the ids edge 61 says are currently exported and reports the misses as `review` → `no_longer_exported`. It is a *read* on both sides and changes nothing: an empty export (a cold or failed poll) reports nothing rather than condemning every entity |
 | 61 | `coordinator` | `diagnostics.py` | read-only: `data`, `entity_plan`, health, push, the backup manager, and `server_errors` / `structure_age` — two properties that exist for this edge and no other. Reads nothing from the controller, so a diagnostics download cannot disturb a poll |
 | 62 | `diagnostics_utils.build_diagnostics` | a JSON file the user sends to a maintainer — **privately** | **egress, and the only one on this page that leaves for a human rather than the controller.** `redact()` is the entire gate and it matches **by key name**, so it cannot see what rides out inside a field it *keeps*: every datapoint and function `title` is an installer-chosen KNX group object name, each device row carries that name and the HA `area_id` suggested from the controller's room, and every current value is there. That is deliberate — the title is what a leftover datapoint entity is **named** from — so the file is safe privately and **not** safe to paste in public, and the only thing saying so is a sentence in `README.md`. One more unredacted field now arrives from *outside* this system: the push `reason`, which since `92bb288` can carry the controller's own sentence about why `POST /subscribe` was refused. `push_utils.safe_error_detail` is what keeps that safe, by **dropping** any explanation containing a scheme, an `@` or a dotted quad rather than trimming it — a firmware that quoted a URL back must not become the one exception to a redactor that strips the host everywhere else. See [§8](#8-confidence) for both halves: why `api_base` survives a key-name gate, and what the payload deliberately contains |
+| 63 | HA device page *Delete device* | `__init__.async_remove_config_entry_device` → `identity.device_is_removable` | **a permission, asked inbound, and the only removal anything in this integration participates in.** Home Assistant does not offer the button at all unless an integration defines this hook — `config/device_registry/remove_config_entry` refuses outright — which is why 40 empty leftover devices were undeletable on the one real installation even after their entities were deleted by hand. 🪤 It is **not** the sweep [§4](#4-the-load-bearing-data-path) item 6 forbids and must never become one: it deletes nothing, schedules nothing and runs only when a user presses the button; HA does the removal. Its two refusals carry the design — an **empty** exported set answers False, because a cold or failed poll knows no function ids and a 500 would otherwise offer to delete the whole installation, and the **controller device** answers False, because deleting the entry is how that goes. A device is identified by the `function_id` suffix of its `(DOMAIN, f"{entry_id}_{function_id}")` identifier, never by its name, which on a leftover is a reused title |
 
 ---
 
@@ -419,8 +543,11 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
 ```mermaid
 flowchart TB
   subgraph EXT["External - changes with nobody in this repo acting"]
-    HACS["GitHub releases plus HACS<br/>distribution channel<br/>reads a PUBLISHED release;<br/>a tag alone is invisible"]
+    HACS["GitHub releases plus HACS<br/>distribution channel<br/>reads a PUBLISHED release;<br/>a tag alone is invisible, and a<br/>PRE-release is offered only where<br/>beta versions are on for this repo"]
     CI["GitHub Actions validate.yml<br/>ruff 0.17.3 pinned, pytest,<br/>compileall, hassfest at master,<br/>hacs action at main, nightly cron"]
+    RC["release-candidate.yml<br/>NIGHTLY, and it SHIPS: cuts a PUBLIC<br/>pre-release vX.Y.Z-rc.N off main's tip<br/>WITH NOBODY ACTING.<br/>Never writes main - the manifest bump is<br/>a DETACHED commit the tag keeps alive.<br/>Detection IS the tag graph (first parent),<br/>so there is no state file to drift"]
+    RCGATE["git archive, committed files ONLY,<br/>then scripts/check_no_house_data.py<br/>then an unzip-and-compare of every byte.<br/>A PUBLIC ASSET IS PERMANENT:<br/>deleting it does not unpublish it"]
+    MIRROR["Private mirror HomelYnk-HA-rc<br/>same tag, zip and notes.<br/>WRITTEN, never read, never pruned.<br/>Skipped with a warning if its<br/>token is absent"]
   end
 
   subgraph HA["Home Assistant process"]
@@ -442,17 +569,17 @@ flowchart TB
 
     subgraph INT["custom_components/wiser_for_knx"]
       CF["config_flow.py<br/>user, zeroconf, dhcp,<br/>credentials, trust_certificate,<br/>backup, options, reauth"]
-      INIT["__init__.py<br/>migrate, setup, unload,<br/>service, deletes no entity,<br/>initial-backup task"]
+      INIT["__init__.py<br/>migrate, setup, unload,<br/>service, deletes no entity,<br/>initial-backup task,<br/>and the one hook that lets a USER<br/>delete a device the export dropped"]
       COORD["coordinator.py<br/>datapoints every scan_interval,<br/>300 s while push delivers<br/>static cache 1 h / retry 5 min / die 3 h<br/>enum-verbatim writes<br/>optimistic local state<br/>a poll finding what push did not reported it dead"]
       HCOORD["health coordinator<br/>5 min, best effort"]
       BM["backup.py<br/>manager, lock, schedule, prune<br/>ZIP gate then temp, 0600, rename<br/>plus HA pre/post backup hooks"]
-      APIC["api.py WiserKnxClient<br/>the only aiohttp caller<br/>5xx retried 3x<br/>api_base regex-guarded<br/>parses a REFUSAL BODY: status plus detail"]
-      PM["push.py WiserKnxPushManager<br/>webhook, per-entry secret,<br/>verify every frame,<br/>re-assert, orphan reconcile,<br/>switches the poll cadence"]
+      APIC["api.py WiserKnxClient<br/>the only aiohttp caller<br/>5xx retried 3x<br/>api_base regex-guarded<br/>parses a REFUSAL BODY: status plus detail<br/>and keeps the HOST out of an error string,<br/>because an error string is egress"]
+      PM["push.py WiserKnxPushManager<br/>webhook, per-entry secret,<br/>READS A FRAME UNDER A 64 KiB CAP<br/>(a chunked POST has no Content-Length,<br/>so the read is bounded, not measured),<br/>verify every frame,<br/>re-assert, orphan reconcile,<br/>switches the poll cadence"]
       PU["push_utils.py (pure)<br/>signature, frame decode, subscribe body,<br/>the subscription id out of a relation link,<br/>orphan match on attributes.url,<br/>safe_error_detail drops a host-shaped reason"]
       TLSM["tls.py<br/>fingerprint pin, fetch, format"]
-      IDM["identity.py<br/>MAC / serial, v1 id migration"]
+      IDM["identity.py<br/>MAC / serial, v1 id migration,<br/>device_is_removable: refuses an EMPTY<br/>export and the controller device"]
       WID["widgets.py<br/>function URN to category"]
-      DPM["datapoints.py<br/>dic:dpa archetype to widget-slot role<br/>plus the fct.se8000 F to C fix"]
+      DPM["datapoints.py<br/>dic:dpa archetype to widget-slot role<br/>75 mapped, 5 refused, 80 measured<br/>plus the fct.se8000 F to C fix.<br/>An energy quantity gets statistics and<br/>NO UNIT: the scale is a free-text field"]
       PLAN["plan.py<br/>composite viability plus<br/>the platform of every leftover datapoint"]
       HLT["health.py<br/>deviceInfo plus SystemStatus parsing"]
       BU["backup_utils.py<br/>password rule, filenames, prune,<br/>ZIP parse and entry count"]
@@ -487,8 +614,11 @@ flowchart TB
     BUS["KNX bus and actuators"]
   end
 
-  HACS -->|"installs the folder"| INT
+  HACS -->|"installs the folder (1)"| INT
   CI -.->|"CI only, never runs in HA"| INT
+  RC -->|"six gates on the exact tree (1a)"| RCGATE
+  RCGATE -->|"publishes the pre-release<br/>plus its SHA256SUMS (1b),<br/>then prunes releases but<br/>KEEPS EVERY TAG (1e)"| HACS
+  RCGATE -.->|"write-only archive (1d)"| MIRROR
 
   ZC --> CF
   DH --> CF
@@ -508,6 +638,7 @@ flowchart TB
   INIT --> BM
   INIT --> IDM
   INIT -->|"controller device"| DR
+  INIT -->|"may the USER delete this device? (63)<br/>a permission, never a sweep;<br/>an empty export answers NO"| DR
   INIT -->|"insecure_tls, insecure_http"| IR
   INIT -->|"registers create_backup"| SR
   SR -->|"fans out to every entry"| BM
@@ -588,6 +719,7 @@ flowchart TB
   TOUCH --> EXPORT
   EXPORT -->|"functions first, datapoints 15 s plus later"| TP
   TP -->|"write lands on"| GOC
+  GOC -.->|"its free-text units field sets the SCALE<br/>of what fct.power publishes, and NOTHING<br/>in the payload moves when it does (52a)"| TP
   GOC --> BUS
   BUS --> GOS
   GOS -->|"read comes from"| TP
@@ -600,15 +732,15 @@ flowchart TB
 | Component | Owns | Does **not** own | If removed |
 |---|---|---|---|
 | `config_flow.py` | the only place credentials, transport mode and a certificate pin are decided; probe-before-prompt for discovery; options and reauth | any runtime polling or writing | integration cannot be added or reconfigured at all; existing entries keep working until an auth or certificate failure, which then has nowhere to go |
-| `__init__.py` | entry lifecycle: migrate → client → coordinator → backup manager → health → device → service → platforms → initial backup | deciding *what* the controller publishes; **no longer deletes any entity** (every exported type has a platform again since v0.8.0) | nothing loads |
-| `api.py` (`WiserKnxClient`) | the single HTTP chokepoint for both controller APIs; the `Accept: application/vnd.api+json` header; 5xx retry; the exception taxonomy that decides reauth vs retry; `api_base` validation; and since `92bb288` **the refusal body** — `WiserKnxConnectionError` carries the HTTP `status` and the controller's own one-line `detail`, because the exception *message* names the controller's URL and cannot be put in an entity attribute while the status and detail can | interpreting values, classifying, or deciding entity state; deciding whether a `detail` is safe to publish (that is `push_utils.safe_error_detail`) | everything controller-facing stops; `tls.py`'s cert read still works |
+| `__init__.py` | entry lifecycle: migrate → client → coordinator → backup manager → health → device → service → platforms → initial backup; and since `d3206dd` the `async_remove_config_entry_device` hook, which is what puts Home Assistant's **Delete device** button on a device page at all | deciding *what* the controller publishes; **it still deletes no entity and no device of its own accord** (every exported type has a platform again since v0.8.0) — the hook answers a question and the *user* presses the button | nothing loads. Without the hook specifically, a leftover device stays in the registry for ever: Home Assistant refuses `config/device_registry/remove_config_entry` for an integration that does not define it |
+| `api.py` (`WiserKnxClient`) | the single HTTP chokepoint for both controller APIs; the `Accept: application/vnd.api+json` header; 5xx retry; the exception taxonomy that decides reauth vs retry; `api_base` validation; and since `92bb288` **the refusal body** — `WiserKnxConnectionError` carries the HTTP `status` and the controller's own one-line `detail`, because the exception *message* names the controller's URL and cannot be put in an entity attribute while the status and detail can. 🪤 `07e8cf7` applied that same lesson to a second path it had been missed on: a failed backup wrapped `aiohttp`'s own exception text, which names the host, into `last_error` — and `last_error` rides out through the **Last backup** sensor's attributes and through edge 62. It now carries the endpoint and the exception *class* only. The general rule is the one worth keeping: **an error string is egress**, so every message this client raises has to be written for an attribute, not for a log | interpreting values, classifying, or deciding entity state; deciding whether a `detail` is safe to publish (that is `push_utils.safe_error_detail`) | everything controller-facing stops; `tls.py`'s cert read still works |
 | `coordinator.py` | polling cadence, the locations/functions cache and its staleness policy, enum-verbatim writes, optimistic local state, the auth/TLS → reauth escalation, and `entity_plan` — the plan recomputed once per successful poll and shared by every platform | HTTP, classification rules, what an entity *means*, backups | every controller entity and the Rescan button die. The backup *logic* is independent of it — but the manager and the health coordinator are **attached to** this object (`coordinator.backup_manager`, `coordinator.health`) and `hass.data[DOMAIN][entry_id]` *is* the coordinator, so every platform reaches them through it. Backups survive a failing coordinator; they would not survive deleting it |
 | health coordinator | the controller-health values, on an independent 5-minute cadence, best effort | the entity graph | the health sensors go away; the entry still loads, and would stop learning its MAC/serial-based `unique_id` |
 | `widgets.py` | **function**-level classification: Touch widget id → KNX URN (matched on the *whole* URN) → datapoint roles → title, in that order, to one of light/switch/cover/climate/lock/sensor/binary_sensor/scene/skip | which datapoint becomes which entity | every function would fall to the default category and the platform split would collapse |
-| `datapoints.py` | **datapoint**-level roles: `dic:dpa.*` archetype → the Touch slot it came from (`DPA_ROLES`, every row measured), with the `dpt.*` type as fallback; the gauge's one exception, where the role comes from the function URN instead (`FCT_GAUGE_ROLES`) because that slot carries any DPT; the binary-token map; the `fct.se8000` F→C conversion. Pure, HA-free, unit-tested | which platform a role lands on | every entity would be back to guessing from titles and units; two `dpt.scaling` slots on one function could not be told apart |
+| `datapoints.py` | **datapoint**-level roles: `dic:dpa.*` archetype → the Touch slot it came from (`DPA_ROLES`, every row measured), with the `dpt.*` type as fallback; the gauge's one exception, where the role comes from the function URN instead (`FCT_GAUGE_ROLES`) because that slot carries any DPT; the binary-token map; the `fct.se8000` F→C conversion. **75 archetypes mapped against 80 measured, with the other five refused one by one in the file for a stated reason** — that sum, not equality, is the invariant, and `tests/test_datapoints.py` now pins it so a regenerated matrix fails a test rather than relying on somebody remembering to re-add. Pure, HA-free, unit-tested | which platform a role lands on; **the unit of an energy or power quantity**, which the controller derives from a free-text field and never publishes (edge 52a), so five of those rows are a number with statistics and no unit on purpose | every entity would be back to guessing from titles and units; two `dpt.scaling` slots on one function could not be told apart |
 | `plan.py` | the entity plan: which composite a function supports (`composite_is_viable`), which datapoints that composite consumes, and the platform for every datapoint left over (`datapoint_platform`). Pure, HA-free, unit-tested | reading or writing anything | platforms would each re-derive their own entity set and a datapoint could end up on two platforms, or on none |
 | `health.py` | parsing `deviceInfo` + `SystemStatus` into flat values | fetching them | health sensors go blank |
-| `identity.py` | the stable entry `unique_id` (MAC, then serial) and the pre-0.7 id migration | entity or device ids — those are keyed on `entry_id` | entries would key on host/IP again and DHCP churn would duplicate them |
+| `identity.py` | the stable entry `unique_id` (MAC, then serial), the pre-0.7 id migration, and `device_is_removable` — the decision behind edge 63, which reads a device's `function_id` out of its identifier and compares it against the exported set | entity or device ids — those are keyed on `entry_id` — and the removal itself, which is Home Assistant's | entries would key on host/IP again and DHCP churn would duplicate them, and the Delete-device button would have no decision behind it |
 | `tls.py` | trust-on-first-use: read a certificate without trusting it, normalise and display the SHA-256 | deciding to trust (the user does) | self-signed controllers could only be used with verification off |
 | `backup.py` | the lock, the schedule, the **refusal to store a body that is not a readable ZIP**, atomic write at `0600`, prune, `last_error`, and the HA pre/post-backup hooks | the controller's backup format or password rule; whether the archive can actually be *restored* | controller backups are gone; every other entity is unaffected |
 | `backup_utils.py` | the password rule, filenames, listing, pruning and the ZIP parse / entry count — pure, HA-free, unit-tested | any I/O decision | same as above |
@@ -626,6 +758,7 @@ flowchart TB
 | `push_utils.py` | the pure parts of that: the `X-Callback-Signature` construction, the frame decode, the subscribe body, the secret, orphan matching, **the two response reads that identify a subscription** (its id, out of a relationship link; a listed record's url, out of `attributes`), and `safe_error_detail`, which turns a refusal body into one line fit for an entity attribute and drops anything host-shaped. 🪤 This file is pure, HA-free and fully unit-tested, and it is where both subscription-leak defects lived — a reminder that the test suite can only be as right as the fixture, and these fixtures were written from prose | anything needing Home Assistant | — |
 | `diagnostics.py` / `diagnostics_utils.py` | the only read-only consumer of the whole graph: HA's **Download diagnostics** for an entry, assembling the entity and device registries, the coordinator's state and the entity plan into one payload, with every function's category and composite viability, every datapoint's archetype, role and platform, and the redaction that keeps password, user, host, MAC/serial and callback path out of the file. Also the **only cross-check in the system**: `stale_entities` joins the registry's unique ids against the currently exported ids, so an entity left behind by a *recreated* widget is named rather than merely unavailable. It does **not** own the other half of that: group object names, room names and current values stay in, because they are the diagnosis, which is what makes the download a private send rather than a public attachment. Pure half unit-tested | any decision — it reports the ones already taken, and writes nothing. In particular it does **not** act on its own stale list: deleting is the user's call and an entity sweep stays forbidden | the project loses its only way to see what an installation actually became; a report of a wrong entity goes back to being a screenshot, and a permanently orphaned entity goes back to being indistinguishable from a broken one |
 | `const.py` | every tunable and every KNX URN | behaviour | — |
+| `.github/workflows/release-candidate.yml` + `scripts/rc_version.py` + `scripts/check_no_house_data.py` | **the publishing path, and the only part of this repo that acts on its own.** The workflow decides whether there is a candidate to cut (out of the tag graph, statelessly), bumps `manifest.json` on a detached commit, re-runs all six gates on that exact tree, builds the asset from `git archive`, publishes a public pre-release, mirrors it privately and prunes releases while keeping tags. `rc_version.py` answers "what is the next `X.Y.Z-rc.N`" from a tag list — the base is the next *minor* of the highest **stable** tag rather than anything read out of the manifest, and `N` counts **tags** rather than releases, because releases are pruned and counting them would hand one version to two trees. `check_no_house_data.py` refuses a few precise shapes (an IPv4 literal, a MAC including this hardware's own bare OUI forms, a KNX group address, a credential matched against the controller's own password rule so the shipped `"password": "Password"` UI labels do not trip it, a long opaque token of the push-secret shape, a non-code file, and too many entity ids in a data file) | **anything that reaches a device.** Nothing here installs, deploys, or talks to a controller or a Home Assistant: a candidate is published and installing it is an owner operation, per controller, on a house somebody lives in. It also owns no *promotion* — a candidate never becomes a stable release by itself. None of these three files is shipped into Home Assistant or imported by the integration | candidates stop appearing and the project returns to hand-cut releases only. Removing `check_no_house_data.py` alone is the dangerous one: the `git archive` half would still bound the artefact to committed files, and nothing would then read their *content*, which is the half this repo's own history says is needed |
 
 ### Explicitly not part of this system
 
@@ -657,7 +790,8 @@ flowchart TB
   is exposed, as one button per published scene number, because that is a datapoint write.
 - **No colour temperature, no transitions, no effects — and colour temperature is not a gap here,
   it is absent from the controller.** Measured 2026-11-27 over the whole widget catalogue, not
-  sampled from one installation's dump: across **47 widget types and 269 distinct slots** the only
+  sampled from one installation's dump: across **47 widget types and 269 distinct slots** — re-checked
+  on 2026-11-30 against a regenerated matrix of **49 types and 281 slots**, same answer — the only
   colour slots are `se-rgb-dimmer`'s `rgb`/`rgb-status` (DPT 232.600, the hex triplet) and
   `se-rgbw-dimmer`'s per-channel red/green/blue/white (DPT 5.001) — exactly the five rows already
   in `DPA_ROLES`. **There is no colour-temperature or tunable-white slot on any widget**, so no
@@ -744,6 +878,14 @@ flowchart TB
 3. **A function with no datapoints is a normal state, not an empty device.** `entity.py::available`
    returns False for it rather than reporting a confident "off" that ignores every command.
 
+   🆕 It happens on the way **out** as well as on the way in, which the publish-order gate above
+   does not cover. Measured on a `fct.power` teardown (2026-11-27): its datapoints were withdrawn
+   **~30 s before the function was**, so a function can serve zero datapoints while being deleted
+   as well as while being created. Nothing needed handling for it — a zero-datapoint function
+   correctly yields no entity in both directions — but it does mean a non-zero
+   `composite_not_viable` in a diagnostics file is not by itself a defect: read the function's
+   `datapoint_count` before treating it as one.
+
 4. **A failed read is not an empty installation.** `/datapoints` and `/functions` answer 500
    intermittently — most often while the controller recomputes its export — and *permanently* while
    an `se-danfoss-thermostat` widget has its `object-device-status` slot populated. `api.py` retries
@@ -805,6 +947,22 @@ flowchart TB
    not add a sweep: the fault here is in how the evidence was gathered, not in the never-remove
    rule, which is the only thing standing between a 500 and the registry.
 
+   ✅ **Since `d3206dd` there is one sanctioned way out, and it is a door rather than a broom.**
+   Deleting the stale *entities* never removed their *device*, so the registry kept 40 empty
+   devices that Home Assistant would not delete — it refuses
+   `config/device_registry/remove_config_entry` unless the integration defines
+   `async_remove_config_entry_device`, which this one did not. It does now (edge 63), and the
+   distinction from a sweep is the whole of it: **nothing is scheduled, nothing is scanned and
+   nothing is deleted by this integration.** Home Assistant asks "may the user delete this
+   device?", `identity.device_is_removable` answers from the same exported set the plan is built
+   from, and a human presses the button. The two refusals are where the never-remove rule survives
+   inside the new permission: an **empty** exported set answers no, because a cold or failed poll
+   knows no function ids and the same 500 that makes a sweep dangerous would otherwise offer to
+   delete every device on the installation; and the controller device answers no, because deleting
+   the entry is how that goes. 🚤 It reaches an installation only after a release **and a Home
+   Assistant restart** — HACS writes the file but the module is already imported, so a
+   config-entry reload will not pick the hook up.
+
 7. **Read slot ≠ write slot.** A widget's control and status objects collapse into **one**
    datapoint: its `value` is the status object, a write to it drives the control object. So both
    optimistic *and* pessimistic state are wrong in general — where an actuator bridges control to
@@ -829,6 +987,25 @@ flowchart TB
     `unit: "%"`. Re-deriving a percentage from 0–255 would be wrong by 2.55×, so the published
     percentage is used as a percentage throughout. The 0–255 conversion in `light.py` is purely
     HA-side, between HA's brightness scale and the controller's percent.
+
+    🔴 **But *which* engineering unit is an installer's free text, and that is the one transform on
+    this page nothing in Home Assistant can see.** Measured 2026-11-27 and corrected 2026-11-28
+    (edge 52a): the controller derives an exponent from the group object's own `units` string
+    (`w`, `kw`, `kwh`, `mwh`, …) and publishes the **base** unit, so a DPT 13.013 object labelled
+    `kWh` publishes a raw `7` as **`7000`** while `attributes.unit` reads `Wh`. The A/B is what
+    makes it load-bearing rather than a curiosity: on one object, one bus value and one datapoint
+    id, with nothing changed but that text, the published value moved `7000` → `7` while the unit,
+    the datapoint id and the `@type` all **stood still**. So reading the published unit is
+    necessary and *not* sufficient, deriving a unit from the DPT is wrong (13.013 is natively kWh
+    and is published as Wh), and there is no field to key a correction on. Three rules, all of them
+    negative: never derive an energy unit from the DPT, **never add a 1000× correction**, and read
+    an unexplained 1000× step as a units edit rather than a device fault. It is why
+    `datapoints.py`'s five `dpa.65531.*` quantity rows give a parsed number with long-term
+    statistics and **no unit at all** — a bare number is the honest answer when Wh and kWh are
+    indistinguishable, and a guessed unit would be wrong on an energy dashboard by a factor of a
+    thousand. 🪤 It also sets a trap for any future rig: writing a raw value and comparing it to the
+    published number will report a working read path as broken, the same trap as `dpt.scaling`,
+    three orders of magnitude louder.
 
 11. **That percent↔255 conversion is lossy in both directions, truncating, and the write is not
     the read's inverse.** `int(percent/100*255)` on read; on write `int(brightness/255*100)`
@@ -973,6 +1150,19 @@ Asymmetries on it, and they are the reason push was down on the one real install
   discarded that body for two days of hypothesis-ranking, which is why `api.py` now keeps it and
   `safe_error_detail` publishes it — minus anything host-shaped, because it lands in an entity
   attribute and in edge 62's download.
+- ✅ **The fix is verified in the field, and the mechanism that verifies it is the teardown doing
+  its job before the setup.** `_async_assert` calls `_async_drop_subscriptions(reconcile=True)`
+  **before** it subscribes, and the callback path it matches on is derived deterministically from
+  the entry id — so the orphans a previous run left behind carry *this* entry's own path, get
+  listed, matched and deleted, and the subscribe that follows is the first one under the ceiling.
+  Measured within the hour of v0.9.2 reaching the owner's installation (2026-11-29): a controller
+  whose table was full, no hand deletion of any kind, and the Push sensor at **`pending` with all
+  44 datapoints subscribed**; `GET /subscriptions` answered **exactly 1 record** an hour and a half
+  later, across the update's own restart. So an affected installation can simply take the fix.
+- 🪤 **Before it, a hand repair bought about half a day.** The same installation's sensor was
+  repaired to `pending` at 00:59 and was back to `failed` at **13:30 the same day** on a build
+  carrying neither fix — one `pending` band between two `failed` ones. That is the measured refill
+  rate of the leak, and it is why the release rather than the repair is what closes this.
 - **`pending` is the correct state for a healthy quiet house.** Registration succeeding only moves
   the status to `pending`; the cadence stays at `scan_interval` until a callback actually arrives.
   A measured startup has the REST surface answering at 25 s and the first callback at 39.6 s, so
@@ -1046,7 +1236,7 @@ Asymmetries on it:
 | Component | Reads | Publishes | Over |
 |---|---|---|---|
 | `config_flow.py` | discovery payloads; user form input; `/.well-known/knx`; `/locations`; `/custom/deviceInfo`; the peer certificate | a config entry (`data`: host, port, ssl, verify_ssl, username, password, api_base, certificate_fingerprint; `options`: backup_*), `DATA_INITIAL_BACKUP` | HA flow API; aiohttp; raw TLS socket |
-| `__init__.py` | entry `data` + `options`; health payload | client, coordinators, backup manager, controller device, the `create_backup` service, repair issues | HA registries, `hass.data[DOMAIN][entry_id]` |
+| `__init__.py` | entry `data` + `options`; health payload; a device's identifiers plus the exported function ids, when Home Assistant asks whether it may be deleted | client, coordinators, backup manager, controller device, the `create_backup` service, repair issues, and a **yes/no** on deleting one device | HA registries, `hass.data[DOMAIN][entry_id]` |
 | `api.py` | both controller APIs | parsed dicts (locations, functions, datapoints), health dict, raw ZIP bytes, bool for a write | HTTPS + HTTP Basic |
 | `coordinator.py` | `api` collections | `{"locations", "functions", "datapoints"}`, `entity_plan`, plus `UpdateFailed` / `ConfigEntryAuthFailed` | `DataUpdateCoordinator` listeners |
 | health coordinator | `api.async_get_health` | flat health dict | same |
@@ -1054,7 +1244,7 @@ Asymmetries on it:
 | `datapoints.py` | a datapoint dict (its `types`, `unit`, `enum`, `value`); a function's types | a role, an on/off state, a parsed number, a Celsius value | pure call |
 | `plan.py` | the functions of the last poll | `{platform: [spec]}`, where a spec is a composite (`function_id`) or a datapoint (`datapoint_id`, `role`, `diagnostic`) | pure call |
 | `health.py` | `deviceInfo`, `SystemStatus` | `device_id`, firmware, hardware, architecture, uptime, loads, memory %, storage % | pure call |
-| `identity.py` | a controller info payload, or a legacy unique id | a normalised MAC or a serial — **`None` on firmware 3.1.0**, which publishes neither (measured 2026-11-21: `deviceInfo` returns only `architecture`, `fwVersion`, `hwVersion`, `lastUpdate`, `uptime`), so a manually added entry keeps its original `unique_id` for life and only the DHCP path ever learns a MAC. Handled, not a bug; `/.well-known/knx` carries no identity either, and `/node`'s `id` ends in `456789101112`, which looks like a vendor placeholder and must not be adopted as identity on the evidence of one unit | pure call |
+| `identity.py` | a controller info payload, a legacy unique id, or a device's identifiers plus the exported function ids | a normalised MAC or a serial — **`None` on firmware 3.1.0**, which publishes neither (measured 2026-11-21: `deviceInfo` returns only `architecture`, `fwVersion`, `hwVersion`, `lastUpdate`, `uptime`), so a manually added entry keeps its original `unique_id` for life and only the DHCP path ever learns a MAC. Handled, not a bug; `/.well-known/knx` carries no identity either, and `/node`'s `id` ends in `456789101112`, which looks like a vendor placeholder and must not be adopted as identity on the evidence of one unit | pure call |
 | `tls.py` | a fingerprint string; the live peer certificate | normalised/displayable fingerprint, `aiohttp.Fingerprint` bytes | `ssl.get_server_certificate` in the executor |
 | `backup.py` | options (password, interval, keep); existing files' mtimes; `api` ZIPs | `0600` ZIP files, `last_backup`/`last_error`/`last_files`, listener callbacks, a debug line carrying the entry count | filesystem, HA timer, HA backup hooks |
 | `backup_utils.py` | a directory, a host, kinds, keep; a downloaded blob | validity bool, filenames, file lists, deletions, ZIP entry count (or `ValueError`) | pure + `pathlib` + `zipfile` |
@@ -1072,6 +1262,8 @@ Asymmetries on it:
 | `push.py` | the exported datapoint ids from the coordinator; Home Assistant's own internal URL; an inbound signed POST on its webhook; `GET /subscriptions` when reconciling | `POST /subscribe`, `DELETE /subscriptions/{id}`; `coordinator.async_apply_push_values` per verified frame; `coordinator.async_set_push_cadence`; a status of `off`/`failed`/`pending`/`live`/`degraded` with `reason`, `datapoints_subscribed`, `callbacks_received`, `callbacks_rejected`, `delivery_stops` and `callback_path` — never the secret | HTTPS to the controller; HA's webhook API inbound; coordinator calls; listener callbacks to the **Push** sensor |
 | `push_utils.py` | a raw frame plus its `Date` and `X-Callback-Signature`; a `POST /subscribe` response; a listed subscription record; a refusal body; an exception | a verification verdict, decoded datapoint rows, a subscribe body, a fresh secret, **a subscription id** (from a `type: "subscription"` row, else a relationship link), an orphan-path match (from `attributes.url`, else `meta.url`), and a one-line failure reason with the controller's own `detail` — host-shaped text **dropped**, never trimmed | pure call |
 | `diagnostics.py` | the entity and device registries, `hass.states`, the coordinator (data, `entity_plan`, poll state, health, push, backup manager), the entry's `data`/`options` | one JSON payload: `export` counts, `plan` counts, a `review` block (composites that were not viable, datapoints with no role or no title, unavailable/unknown/unnamed/`_2`-suffixed entities, and entities naming a function or datapoint the controller has stopped exporting), then every function, datapoint and registry row — redacted | HA diagnostics API (on demand, never polled) |
+| `rc_version.py` | a tag list on stdin (and optionally a `--base`) | one `X.Y.Z-rc.N` on stdout | pure: no git, no network, no Home Assistant — which is why `tests/test_rc_scripts.py` can exercise every branch |
+| `check_no_house_data.py` | a directory of files, as unpacked from `git archive` | a non-zero exit and a list of findings, or silence | pure stdlib; **runs in CI only and is never imported by the integration** |
 
 ---
 
@@ -1081,6 +1273,8 @@ Asymmetries on it:
 
 | Thing | Why it moves | Blast radius |
 |---|---|---|
+| 🔴 **The candidate channel itself — a new *build* reaching a test controller** | `.github/workflows/release-candidate.yml` runs nightly and publishes a public pre-release whenever `main` has moved under `custom_components/` or `hacs.json`. Nobody in this repo has to act, and nobody outside it either | **this is the largest new exposure on this page and it is also bounded in exactly one way**: HACS offers a pre-release only where *Show beta versions* is enabled for this repository, so an ordinary installation is never offered a candidate — but the one installation this project has readings from **had that setting on as of 2026-11-28** — its diagnostics file reported `0.9.0-beta.1`, and the pre-release `v0.9.1` reached it too — so unless it has since been turned off, that is precisely the installation offered every nightly build. Three bounds on the blast radius are structural rather than conventional: the job never writes `main`; the asset is `git archive` of committed files and then content-gated (edge 1c); and nothing in it reaches a Home Assistant or a controller — taking a candidate is still a per-controller decision by a human. What it does **not** bound is behaviour: a candidate has every gate this project has and **no time on real hardware**, which is the whole reason it exists |
+| GitHub's own scheduler | `cron` is best-effort, and a *first* slot is the one most likely to be dropped | measured: the workflow registered `active` 11.5 h before its first 01:07 UTC slot and `total_count` was still **0** five hours after it, on a repo that is not a fork, not archived and whose `Validate` workflow was running normally. So a missed first run is not a broken file: dispatch by hand to bootstrap, and let the *next* slot decide whether the schedule registered at all. If two consecutive slots produce nothing, a push touching `.github/workflows/` re-registers it. The cost of a silently missed night is one day of staleness on the candidate channel and nothing else |
 | `hassfest@master` and `hacs/action@main` in `validate.yml` | **mutable refs**, re-resolved on every run, and there is a nightly `cron: "0 0 * * *"` | CI can start failing or start passing differently on an untouched repo. `actions/checkout`, `actions/setup-python` are SHA-pinned and `ruff==0.17.3` is version-pinned, so this is the only moving piece in CI |
 | `pytest-homeassistant-custom-component==0.13.375` | pinned, but it pulls a **real** `homeassistant` transitively | see the next table row — this pin is what decides which code the suite exercises |
 | `tests/conftest.py` mocking | it injects `homeassistant.*` mocks **only when `homeassistant` is not importable** | so CI (HA installed) and the documented local Windows setup (HA not installed) run *different code* from the same test files. "Tests pass locally" and "tests pass in CI" are not the same claim — and this is **no longer hypothetical**: the `tests` job was red on every push from `a086d28` until `3baacd9` (2026-11-27) on one test, which stubbed `er`/`dr.async_entries_for_config_entry` but not `async_get`. A MagicMock `async_get` returns a MagicMock; the real one raises `RuntimeError: Device registry not set up` on a `hass` whose `data` the test owns. The test, not the code, was wrong — and the test in question is the one backing edges 59–61 |
@@ -1089,9 +1283,9 @@ Asymmetries on it:
 | The size of the project backup | the controller's **trend data lives inside the archive** and keeps growing; nobody acts | `wiser_backups/` grows without any config change, and any size-based assertion about a backup rots on its own. Measured on the skillset's reference controller: 423–431 KB earlier, 452133 B on 2026-11-20, entry count unchanged throughout. This is why the entry count is the only thing compared |
 | The controller's self-signed certificate | rotation, regeneration, expiry | a pinned fingerprint stops matching → `WiserKnxCertificateError` → `ConfigEntryAuthFailed` → reauth, which shows the old and new fingerprints and never re-trusts automatically. This fired on a real installation on 2026-11-22 and the card appeared as designed; submitting it calls `async_update_reload_and_abort`, so the **entry survives and the entity ids with it**. The branch a user is likely to take instead — delete and re-add — is the one that re-keys everything (see *Has no rollback*), which is why the README now says to submit the card |
 | The controller's IP | DHCP | zeroconf/dhcp re-discovery updates the entry host when the stable `unique_id` matches. Already-written backup filenames keep the old host and fall out of pruning |
-| The controller's **subscription table**, on a build with the `ba9414e` fixes absent | it fills on its own: each entry reload or re-assert adds a record that no teardown path could remove and the controller never prunes | measured on the owner's installation — a single config-entry reload took the count **1 → 2**, and an earlier run of that build had reached **25**, at which point `POST /subscribe` refuses with `503` and push stays down until something deletes them by hand. Nothing in Home Assistant can see the table, so this accumulates invisibly. The only component affected is push; the poll is unaffected throughout |
+| The controller's **subscription table**, on a build with the `ba9414e` fixes absent | it fills on its own: each entry reload or re-assert adds a record that no teardown path could remove and the controller never prunes | measured on the owner's installation — a single config-entry reload took the count **1 → 2**, and an earlier run of that build had reached **25**, at which point `POST /subscribe` refuses with `503` and push stays down until something deletes them by hand. Nothing in Home Assistant can see the table, so this accumulates invisibly. The only component affected is push; the poll is unaffected throughout. ✅ **Closed from v0.9.2 and verified in the field**, with a measured refill rate for anyone still on an older build: a hand repair held for about **12.5 hours** (`pending` at 00:59, `failed` again at 13:30) before the ceiling refilled, and on v0.9.2 the count was **exactly 1** across an update and a restart. So this row is now a reason to take the release rather than an open exposure |
 | HA core | users update it | min supported is `hacs.json`'s `2024.12.0`. **Four deprecation warnings are now measured** rather than predicted, on HA 2026.11.3 (2026-11-29): `climate.py`'s `_attr_temperature_unit` → `_attr_native_temperature_unit` (stops working HA 2027.11), `sensor.py`'s `CONCENTRATION_MICROGRAMS_PER_CUBIC_METER` → `UnitOfDensity.…` and `CONCENTRATION_PARTS_PER_MILLION` → `UnitOfRatio.…` (removed HA 2027.8), and `entity.py`'s `via_device` → `via_device_id` (HA 2027.8) — the last of which this page already carried as the known cosmetic one. All four horizons are over a year out and each replacement has to be checked against the `2024.12.0` floor before it can be used, so none is a change to make now. Nothing else in the integration logged a warning or an error in five days of that installation's log |
-| HACS / GitHub releases | a published release is offered to every user | HACS only offers an update when tag, published release and `manifest.json` `version` agree — and it reads **releases**, not tags. A pushed tag with no release, a draft, or a pre-release reaches nobody: v0.8.0 sat tagged on GitHub for a day while HACS offered nothing (2026-11-22), and v0.7.0-beta.1/.2 are published as pre-releases and are therefore still invisible unless the user has turned on beta versions for this repository. The release step is manual and there is no `gh` CLI on the maintainer's host, which is what makes it skippable |
+| HACS / GitHub releases | a published release is offered to every user | HACS only offers an update when tag, published release and `manifest.json` `version` agree — and it reads **releases**, not tags. 🔴 **The `prerelease` flag on the release object, not the version string and not the release notes, is what decides who is offered a build**, and this project has now been wrong about it in both directions: `v0.9.1` was cut as a stable release and GitHub reports `prerelease: true` on it, so it was only ever offered where beta versions are enabled; while `v0.8.0-beta.2` was published as a **normal** release and duly arrived on an installation that had the setting off. Read the flag off the API. It is also the exact mechanism the candidate channel depends on, which is how the `v0.9.1` mistake was eventually noticed. A pushed tag with no release, a draft, or a pre-release reaches nobody: v0.8.0 sat tagged on GitHub for a day while HACS offered nothing (2026-11-22), and v0.7.0-beta.1/.2 are published as pre-releases and are therefore still invisible unless the user has turned on beta versions for this repository. The release step is manual and there is no `gh` CLI on the maintainer's host, which is what makes it skippable |
 
 `manifest.json` has `"requirements": []` — the integration itself pulls no Python dependency, so
 there is no runtime dependency-bump exposure at all. Everything above is either CI or the
@@ -1128,8 +1322,24 @@ controller.
   automations. The *entry* `unique_id` is stable (MAC/serial), but the entities are not keyed on it.
 - **Config entry migration is forward-only.** `async_migrate_entry` returns `False` for
   `version > 3`, so an entry written by a newer version will not load on an older one.
+- 🔴 **A published release asset.** This repository is public, so a candidate's zip is
+  world-readable from the moment it exists and **deleting it does not unpublish it** — the objects
+  stay fetchable and anyone who already fetched it has it. Edge 1e's pruning tidies the release
+  *list*; it un-publishes nothing. That asymmetry is the whole reason `check_no_house_data.py` runs
+  **before** the release is created rather than as a lint afterwards, and the reason the artefact
+  is `git archive` of committed files rather than a copy of the workspace: both of those are
+  recoverable mistakes only while they are still unpublished.
+- **A candidate that has been installed.** Going back is a *user* action — HACS → Redownload → pick
+  a stable version → restart — and nothing in this repo can initiate it, see it, or know a
+  candidate was ever taken. Nothing here reaches an installation.
 - **A write that lands on the bus.** No undo, by nature. This is why there is no bulk-write or
   scene-firing surface here.
+- **A device the user deletes through edge 63.** Home Assistant removes the device and its
+  entities, and that takes their customisations — name, area, icon, hidden/disabled state — with
+  it, exactly as the pre-v0.8.0 sweep did. The difference is who decided: a person pressing a
+  button on a device the export no longer mentions, rather than a setup-time scan. There is no
+  undo, and if the controller starts exporting that `function_id` again the device comes back as a
+  fresh one with nothing it had before.
 
 ---
 
@@ -1143,6 +1353,7 @@ controller.
 | HA asks to re-authenticate | `ConfigEntryAuthFailed` | either 401/403 (credentials changed on the controller) **or** a certificate that no longer matches the pin. The reauth flow distinguishes them |
 | A **"Controller certificate changed"** card on an installation that was working | **not a fault** | the controller now presents a different certificate than the pinned one — a regenerated or reinstalled controller certificate is the usual cause, and an upgrade is often just when it is first noticed. Compare the new fingerprint with the controller and **submit the card**: that keeps the entry, the entity ids and the history. Deleting the integration to get past it re-keys every entity |
 | One device shows **Unavailable** while the rest are fine | **not a fault** | the function is published but its datapoints have not attached yet — 15 s typically, minutes during config churn. Recovers on a later poll. `fct.content` (Content widget) legitimately never has any |
+| **A whole class of device is missing** — no sockets, no covers, no thermostats — with nothing wrong in the file and no `review` row for it | **the Touch configuration, before anything here** | measured 2026-11-29 on the one real installation: six dead socket entities, nothing socket-shaped replacing them, and the controller's Touch config holding **30 widgets and not one socket widget** — while the raw material was all present (24 socket control/status object pairs, DPT 1.001, both halves). No widget means no `fct.switchingSocket` function, which means `plan.py` is never offered one. 🪤 **No diagnostics field can show this**, and that is structural: a widget that does not exist has no function, no datapoint and no `review` row, so the file is silent in exactly the same way as for a correctly configured installation. The widget is the unit of export, so "Home Assistant shows no X" is a question about the Touch config before it is a question about this repo — `classify_function` already answers `switch` for that URN, and the six dead entities are themselves the proof that such a widget exports and arrives correctly |
 | A widget configured in Touch has no HA device at all | the controller's export gates | needs **both** a write object and its status feedback; and `disable_export` suppresses export when stored as a real boolean (stored as the integer `1` it is ignored, so it *looks* set and is not). Neither is visible in the function/datapoint graph |
 | …and both its slots and `disable_export` are right, and the API keeps answering 200 | the controller's **export daemon**, and there is nothing here to detect it | the function/datapoint graph is a cache that `apit3`'s daemon regenerates when the Touch config CRC changes, and nothing on the controller supervises that daemon. With it stopped the whole REST surface still answers 200 with live values and **no new widget ever appears** — because the half that answers requests is nginx-embedded Lua with no process of its own, while the half that maintains the export is the daemon ([§8](#8-confidence)). So a frozen export is indistinguishable from a complete one from inside Home Assistant and **no detector should be added**; the fix is controller-side, and neither a reboot nor an app update is a reliable one |
 | A new widget appears in the API but gets no entity | the controller's export latency, then the integration | since v0.8.0 every platform adds what the plan grew on each poll, so a new device appears within one poll of its *datapoints* being published. A function with no datapoints yet produces nothing, by design |
@@ -1160,6 +1371,7 @@ controller.
 | Entity state is stale after a **power cut** and the **Push** sensor says `live` | ⚪ **inferred** — the subscription may simply be gone | a subscription is a Redis cache entry on the controller, snapshotted to flash only every 1800 s, so an unclean loss of power can drop one registered since the last snapshot. The backstop poll catches it within 300 s, flips to `degraded` and re-asserts. Nothing has to be done in Home Assistant; if it recurs, note that a clean restart does **not** have this failure mode |
 | A command does nothing, HA shows the new state anyway | the controller accepted and discarded it | 202 ≠ applied. Check the log for the `accepts only …` warning from `_enum_member`; if it is absent the value matched the enum and the write did reach the bus |
 | A command reaches the bus but the entity snaps back on the next poll | **not a fault** | the datapoint value is the *status* object. If no actuator bridges control → status, it will never follow. Optimistic state is the only honest option |
+| An energy or power reading jumps by a factor of **1000** | **somebody edited the group object's `units` text**, not the device and not this integration | the controller derives the scale from that free text and publishes the base unit, and **no field in the payload moves when it does** (edge 52a): the same bus value on the same datapoint id published `7000` with `unit: Wh`, then `7` with `unit: Wh`. So a 1000× step is a configuration change, not a fault, and there is nothing here to fix — **do not add a correction**, because there is no field to key one on. It is also why these readings carry statistics and no unit: Wh and kWh are indistinguishable from here, and a guessed unit is wrong by a thousand on an energy dashboard |
 | Brightness comes back one or two steps off what was set | the integration's percent↔255 truncation | HA 128 → 50 % → 127, HA 1 → 1 % → 2. Lossy both ways and truncating; not a controller behaviour |
 | The faintest setting on the dimmer slider switches the light off | a version **before** v0.8.1-beta.1 | 1 of 255 is 0.4 %, which truncated to 0 %, and 0 % is off. Fixed in `b7c69ae`: any non-zero brightness now writes at least 1 %. On a current version, suspect the actuator's own minimum dim level instead |
 | Device names or rooms are wrong / stale | the Touch config, then the 1 h cache | `PUT /functions\|locations/attributes` answers 405, so the API `title` is an initial value only; rename in HA. `/locations` is flat with every `type: null`, so the room name is used directly as the suggested area and no floor hierarchy exists |
@@ -1173,7 +1385,7 @@ controller.
 | `no_longer_exported` names something the installer insists still exists | **the list is honest about the export, not about the widget** | the join is against the ids of the last successful poll, so a widget whose `disable_export` was just set, or one the controller dropped while recomputing its export, is indistinguishable in that file from one that was recreated. Two guards exist and neither covers this: a poll that fails serves the previous complete data (so the ids do not thin out), and an export of **zero** ids reports nothing at all rather than condemning the whole registry. The resolution is a second file after a good poll, not a change here |
 | A reading, control or flag the controller exports has no entity | the plan | `plan.py` assigns a platform to every datapoint; only the `dpt.uuid` automation-trigger virtuals and whole `skip` categories (media, camera, Content) are dropped on purpose. Anything else missing is a gap in `datapoint_platform` |
 | A tunable-white or CCT light has brightness in HA but **no colour temperature** | **not a fault, and not a missing feature here** | measured over the controller's whole widget catalogue (47 types, 269 slots, 2026-11-27): **no widget has a colour-temperature slot**, so no datapoint for one is ever published and no archetype for one can exist. Even the workaround does not surface: a multi-channel dimmer's spare channel can drive a DPT 5.001 CCT actuator, but it exports as another `fct.dimming` with the *same* archetypes as brightness, so it arrives as a second ordinary dimmable light and nothing in the data can tell it apart. The route is Home Assistant's own KNX integration over KNX/IP, alongside this one. Do not add a role for it |
-| A gauge tile's sensor has an eye icon, no unit and no graph | **the tile, and for a temperature the controller** | a gauge whose **Device** setting names its quantity is typed from the function URN it publishes (humidity → `%`, CO2 → ppm, brightness → lux; power/energy/voltage/current/frequency/wind speed → a number with statistics but no unit, because the API never says kW from W). A gauge with no Device set publishes `fct.schneider.generic` and stays a plain string sensor — **as does every temperature gauge**, since that enum has no temperature value. Do not give `dpa.417.65` a temperature role to fix it: the slot takes any DPT, and °C for a temperature gauge would be °C for every other gauge too. For °C with statistics, read that sensor over KNX/IP with HA's own KNX integration |
+| A gauge tile's sensor has an eye icon, no unit and no graph | **the tile, and for a temperature the controller** | a gauge whose **Device** setting names its quantity is typed from the function URN it publishes (humidity → `%`, CO2 → ppm, brightness → lux; power/energy/voltage/current/frequency/wind speed → a number with statistics but no unit, because the API never says kW from W). A gauge with no Device set publishes `fct.schneider.generic` and stays a plain string sensor — **as does every temperature gauge**, since that enum has no temperature value. Do not give `dpa.417.65` a temperature role to fix it: the slot takes any DPT, and °C for a temperature gauge would be °C for every other gauge too. 🆕 **The fix is a widget choice on the controller and it needs nothing here**, measured 2026-11-28 and verified against this code on 2026-11-30: the *same* temperature object on an `se-co2-humidity` tile with only its `temperature-value` slot bound exports `urn:knx:fct.airQuality` with a `dpt.valueTemp` datapoint and a real unit, which `plan_entities` turns into exactly **1 sensor with `ROLE_TEMPERATURE`** — °C, a temperature device class and long-term statistics, no code change. The control arm is what makes it decisive: the same object on an `se-gauge` *with* min/max/decimals set still exports `dpt.generic` with an empty unit. So re-create the tile as a Multi Sensor; and failing that, read the sensor over KNX/IP with HA's own KNX integration. 🪤 Expect the old gauges to **stay** beside any new tiles — nothing here removes an entity, and the existing 15 were deliberately left alone |
 | A thermostat's fan turned off when the thermostat was turned off | the integration, if roles ever merge again | the two are different archetypes (`dpa.417.72` the thermostat, `dpa.417.70` the fan manual mode) and carry different roles for this reason |
 | A cover's position reads inverted | the actuator's convention vs KNX's | `cover.py` assumes the KNX convention (0 % = fully up) and inverts for HA. Not verified against hardware; the widget's own `height-invert` slot is measured not to affect what the API publishes |
 | A cover's stop button moves the shutter | the actuator's stop object | the integration sends the value the controller's own stop button sends (raw 0 = `decrease`, measured). An actuator wired to stop on 1 would move instead |
@@ -1190,7 +1402,12 @@ controller.
 | A repair issue about insecure transport | configuration, not a fault | `insecure_tls` (ssl on, verification off, no pin) and `insecure_http` (ssl off) are mutually exclusive and are re-synced on every setup |
 | Reads are slow / the controller is loaded | collection size | collections are never paged, so every poll transfers the whole datapoint set. `se-logic-thermostat` at full slots alone is 25 functions / 48 datapoints |
 | Tests pass locally but fail in CI (or the reverse) | the conftest mock/real divergence | mocks are injected only when `homeassistant` is not importable |
-| A new version is committed, tagged and pushed, and HACS offers nothing | the **release** step, not HACS and not the integration | HACS reads published releases. A tag on GitHub with no release attached is invisible, and so is a draft or a pre-release unless the user has enabled beta versions for this repository. Check `GET /repos/.../releases/latest`: it must answer the new tag with `draft=false` and `prerelease=false`, and `manifest.json` at that tag must match it |
+| A new version is committed, tagged and pushed, and HACS offers nothing | the **release** step, not HACS and not the integration | HACS reads published releases. A tag on GitHub with no release attached is invisible, and so is a draft or a pre-release unless the user has enabled beta versions for this repository. Check `GET /repos/.../releases/latest`: it must answer the new tag with `draft=false` and `prerelease=false`, and `manifest.json` at that tag must match it. 🪤 **Read `prerelease` off the API, not off the version string**: `v0.9.1` was cut as a stable release and is flagged `prerelease: true`, so it was only ever offered where beta versions are enabled |
+| **Delete device** is missing, or greyed out, on a device page | **the integration version first, then the poll** | the button exists only from the release carrying `async_remove_config_entry_device`, and it needs a Home Assistant **restart** rather than a HACS update alone, because the module is already imported. On a build that has it, a refusal is one of three deliberate answers: the device's function is still being exported (it is live — not stale), it is the **controller** device (deleting the config entry is how that goes), or the exported set is **empty** because the poll is cold or failing — in which case nothing is offered rather than everything, on purpose. Wait for a good poll and look again |
+| A version nobody cut appeared in HACS, ending in `-rc.N` | **the candidate channel, working as designed** | a pre-release is published nightly whenever the code moves, and HACS offers it because *Show beta versions* is enabled for this repository on that installation. It is not a stable release and never becomes one by itself. To stop being offered them, turn that setting off; to go back, Redownload a stable version and restart. A candidate has every automated gate this project has and **no time on real hardware** — that is the trade it exists to make |
+| A candidate release has no attached zip, or its SHA-256 does not match | **the candidate is not installable by hand; use HACS, which reads the tree at the tag** | the zip is a convenience, and `hacs.json` deliberately does **not** set `zip_release` — turning it on would make HACS require that named asset on *every* release, including the hand-cut stable ones, which the documented release process does not produce. So a missing asset breaks the unzip-by-hand route and nothing else |
+| No candidate was published last night | **check whether anything installable changed, then whether GitHub ran the cron at all** | the job stops without publishing if `main`'s tip is already released, if a candidate was already cut from that exact tree (its *first parent* is the tip), or if nothing under `custom_components/` or `hacs.json` moved — all three are reported as a notice in the run, so read the run before reading the code. If there is **no run at all**, GitHub dropped the slot: that is best-effort scheduling, not a broken file, and the remedy is a manual `workflow_dispatch` (and, after two consecutive misses, a push touching `.github/workflows/`) |
+| A candidate run is red at **Gate 5** | **something in the published tree looks like an installation** | `check_no_house_data.py` found an IPv4 literal, a MAC, a KNX group address, a credential-shaped string, a push-secret-shaped token, a file that is not code, or too many entity ids in a data file. Treat it as correct until proven otherwise: a release asset here is world-readable permanently and deleting it does not unpublish it. The gate is deliberately narrow — an over-broad gate gets ignored, and an ignored gate is worse than none |
 | HACS shows a commit hash instead of a version | HACS installed from the `main` branch | ⋮ → *Redownload* and pick a release version. Nothing in the integration can detect or report this |
 
 ---
@@ -1205,7 +1422,7 @@ controller.
 | `PUT /datapoints/values` → 202, and 202 ≠ applied | **measured** | enum-verbatim probing: `on` produced a telegram, `1`/`true` produced nothing |
 | Control/status collapse into one datapoint | **measured** | writing an `se-ac-switch` status datapoint emitted a `groupwrite` to `object-1` |
 | `dpt.scaling` published as percent (raw 128 → `50`) | **measured** | written both ways round on the same object |
-| `dic:dpa.*` archetype ⇒ the Touch slot the datapoint came from | **measured** | every row of `datapoints.py::DPA_ROLES` comes from the skillset's `widget-api-matrix.json`: 47 widget types built three ways each, slot by slot |
+| `dic:dpa.*` archetype ⇒ the Touch slot the datapoint came from | **measured**, and the invariant is a **sum rather than an equality** | every row of `datapoints.py::DPA_ROLES` comes from the skillset's `widget-api-matrix.json`. That file was **regenerated** and re-checked on 2026-11-30: **80** measured archetypes, **75** mapped, **5** refused one at a time in the file with a stated reason — a status bool whose polarity was never driven, a charger state that already reports verbatim, a writable command that already reaches `select`, and two `dpt.epoch` slots whose epoch base nothing pins. `tests/test_datapoints.py` now pins the 75, so a future regeneration fails a test rather than relying on somebody remembering to check the sum. 🪤 Two of the 49 widget types were measured **another way** — `se-energy` and `se-charger` in a scratch object bank rather than through the three-way sweep — which is why `tests/test_measured_coverage.py`'s 144 rows are *not* expected to grow with the matrix, and why a reconstruction of those rows that silently skips what it cannot resolve will report "0 missing" either way |
 | Which `fct.*` a widget publishes, and with which datapoint types | **measured** | the same sweep; the mapping is the summary table in `widget-matrix.md` |
 | A gauge's `gauge-device` setting is published as a second function `@type`, `urn:knx:fct.schneider.<value>` | **measured** | scratch gauges on one object, read back from the API: `{}` → `fct.schneider.generic` (and `minimum 0, maximum 100`), `weather.humiditySensor` / `power.powerSensor` / `weather.CO2Sensor` → the matching URN, `device.*` plus a typed name → `fct.schneider.device.<name>`, **composed without validation**. Confirmed again on 15 live tiles |
 | …and which role each of those values means | **three measured, six inferred from the rule** | `weather.humiditySensor`, `weather.CO2Sensor` and `power.powerSensor` were read back as published types; the other six rows of `FCT_GAUGE_ROLES` apply the measured composition rule to `gauge-device` values read off the widget's own `script.js`. Safe in this direction: a URN that is never published simply never matches and the gauge stays the plain sensor it was. 🪤 There is **no temperature value in that enum at all**, so a temperature gauge is indistinguishable from an unconfigured one — the quantity most likely to be on a gauge is the one that cannot be typed |
@@ -1262,11 +1479,18 @@ controller.
 | Coalescing is **much wider for about the first minute** after a reboot — 3 of 7 driven changes, each the latest value; 7 of 7 once settled | **measured 2026-11-25** | same run. It changes no state here (nothing counts edges) and it is *expected* to trip `_push_missed`, which lands on full-speed polling and a re-assert — the right answer for a channel that was in fact not delivering yet |
 | The nine protocol rows above | **measured outside this repo** | by the skillset's `push_lab.py` / `push.md` (private, `0ca7709`, 2026-11-22; the signature and secret-storage rows re-stated in its architecture revision `c46a9f9`, 2026-11-23; the three reboot rows measured 2026-11-25 and written up in its `push.md` §2i–§2j, artefacts `push-storage-20261125T162807Z.json` and `push-reboot-20261125T161557Z.json`), summarised in this repo's `AGENTS.md` §6. They describe a *controller* contract — they are evidence about the controller, never about the code here. 🪤 Those two shas are **re-pointed**: that repository rewrote every commit on 2026-11-25 to purge two credentials it had committed, so the `63f6ace` and `f2bce62` cited here until now no longer resolve. A sha in a citation is only stable until someone rewrites history — match by subject line when one dangles |
 | The four 2026-11-28/29 rows above | **measured on the owner's own controller**, by the Wiser agent on their instruction | not by a rig on a reference unit. That makes them the most direct evidence on this page and the only evidence behind it that **changed** a live system: the same round deleted 25 leaked subscription records to repair that installation. Written up in [docs/controller-api.md](controller-api.md) §3d–§3e and `AGENTS.md` §6; nothing here re-ran any of it |
-| `push.py` / `push_utils.py` implement that contract correctly | **no — this was the one row on this page that was wrong, and the failure mode is worth more than the fix** | the **pure half is unit-tested**: `tests/test_push_utils.py` pins the signed byte string, the base64-of-ASCII-hex encoding, the verbatim `Date` and the frame decode, and `tests/test_push_coordinator.py` covers applying a callback, the cadence switch and the liveness decision. 🪤 **Two of those green tests asserted a shape the controller has never emitted**, because their fixtures were written from this project's prose rather than from a recorded response — so the subscription id and the orphan url were both read from the wrong field and the whole teardown path was a no-op under full coverage. Fixed in `ba9414e`, and the tests now carry the verbatim measured shapes, named as such. **The rule this row now exists to carry: a fixture for a remote API is evidence only if it was copied from that API's answer.** The rest of the Home Assistant half is still **inferred from code**, with two exceptions now observed on a real installation (see the next two rows) |
+| `push.py` / `push_utils.py` implement that contract correctly | **no — this was the one row on this page that was wrong, and the failure mode is worth more than the fix** | the **pure half is unit-tested**: `tests/test_push_utils.py` pins the signed byte string, the base64-of-ASCII-hex encoding, the verbatim `Date` and the frame decode, and `tests/test_push_coordinator.py` covers applying a callback, the cadence switch and the liveness decision. 🪤 **Two of those green tests asserted a shape the controller has never emitted**, because their fixtures were written from this project's prose rather than from a recorded response — so the subscription id and the orphan url were both read from the wrong field and the whole teardown path was a no-op under full coverage. Fixed in `ba9414e`, and the tests now carry the verbatim measured shapes, named as such. **The rule this row now exists to carry: a fixture for a remote API is evidence only if it was copied from that API's answer.** ✅ **Both corrected reads are now verified against the firmware that broke them, in the field rather than by review**: on v0.9.2 the pre-subscribe reconcile cleared a full ceiling with no hand deletion and the sensor reached `pending` with all 44 datapoints, and `GET /subscriptions` answered **exactly 1 record** an hour and a half later across the update's own restart — against 1 → 2 on a single reload of the unfixed build. So `subscription_id_from_response` and `callback_path_matches` are `observed-only` on a real installation rather than merely unit-tested, and neither should be re-opened without a new measurement. The rest of the Home Assistant half is still **inferred from code**, with two exceptions now observed on a real installation (see the next two rows) |
 | Registration from inside a real Home Assistant: URL resolution, webhook registration and `POST /subscribe` | **observed-only**, twice, on one installation | 2026-11-28 it resolved a URL, registered the webhook and was refused by the controller (`503`), which is what exonerated the two halves that had never run; 2026-11-29, after the leaked records were cleared by hand, the *unfixed* build subscribed all 44 datapoints at the first attempt and the sensor reached `pending`. Seen happening on someone's house, not deliberately exercised, and the watchdog, the re-assert and the unload-time delete are still read off the code. **No Home Assistant has yet received a callback from a controller** |
 | v0.9.1's `failed` status and its `reason` attribute reach a reader | **observed-only 2026-11-29** | the sensor read `failed` with `reason`, `datapoints_subscribed` and `callback_path` all legible on the owner's installation — which is exactly what the `unavailable` collision had been hiding, since Home Assistant drops `extra_state_attributes` for an entity it considers unavailable. The rename did the job it was made for |
 | A frame the integration refuses never reaches entity state | **inferred from code**, unit-tested | an unsigned, mis-signed or oversized frame is counted and dropped before `async_apply_push_values` is reached, and a datapoint id the last poll did not return is ignored. The endpoint answers 200 either way: what the delivery daemon does with a non-200 is **not measured**, so provoking it is not worth the diagnostic |
 | Push degrading always lands on working polling | **inferred from code** | every failure path — no reachable HA URL, a refused `POST /subscribe`, a callback that never arrives, delivery stopping mid-run — calls `async_set_push_cadence(False)` and leaves the coordinator on `scan_interval`, which is what the integration did before push existed. Reasoned from the code and from the fact that the poll is never cancelled, **not** demonstrated in a real Home Assistant |
+| Edge 52a: a `fct.power` value's scale comes from the group object's free-text `units`, and **nothing in the payload moves when it does** | **measured 2026-11-27, corrected 2026-11-28** | an A/B on one object, one bus value and one datapoint id: changing nothing but that text moved the published value `7000` → `7` while `attributes.unit` stayed `Wh`, as did the id and the `@type`. The correction matters as much as the measurement — the first round read it as a straightforward DPT-to-unit question, and it is not one: 13.013 is natively kWh and is published as Wh. Measured upstream, not here, and written up in [docs/controller-api.md](controller-api.md); nothing in this repo re-ran it. The code's response is three refusals rather than a conversion, which is why this row cannot rot: **there is nothing to key a fix on**, so no future measurement can make one correct |
+| A measured room temperature on an `se-co2-humidity` tile arrives as a real °C sensor with statistics | **measured upstream 2026-11-28**, and **verified against this code by running it** on 2026-11-30 | the upstream half is a live read: that widget with **only** its `temperature-value` slot bound exports `urn:knx:fct.airQuality` with a `urn:knx:dpt.valueTemp` datapoint, unit `C`, reading a real value — so the firmware catalogue's `requiredForApp` list of all three slots describes the Touch editor and not the export gate. The control arm is what makes it decisive: the *same* object on an `se-gauge` with min/max/decimals set still exports `dpt.generic` with an empty unit. The half this repo owns was then run rather than reasoned — that shape yields exactly 1 sensor with `ROLE_TEMPERATURE`, the three-slot shape yields temperature + humidity + CO2, and both are pinned in `tests/test_plan.py`. 🪤 The one-slot case is asserted **twice**, once with the archetype the three-slot arm publishes and once with an archetype the role map has never seen, because the measurement recorded the DPT and the unit for that arm but **not** the archetype — so `dpt.valueTemp` alone has to be enough. Do not expect these entities on the one real installation yet: the upstream change sits in a build its own release note marks not built and not installed |
+| Edge 63: the Delete-device permission, and its two refusals | **inferred from code**, unit-tested | `identity.device_is_removable` and `function_id_from_identifiers` are pure and covered by `tests/test_identity.py`, including the empty-export refusal and the controller device. What is **not** exercised anywhere: Home Assistant actually calling the hook, the button appearing, and a device being removed. The suite mocks HA, so this is the same class of claim as every other HA-runtime row — and it needs a release **and a restart** before it can be observed at all |
+| Edge 54's body cap bounds the *read* rather than measuring it afterwards | **inferred from code**, unit-tested | `tests/test_push_api.py` covers it. The reasoning is the part worth checking rather than the code: `request.content_length` is `None` for a chunked request, so the pre-read check cannot bound anything, and `StreamReader.read(n)` returns what has arrived rather than `n` bytes, so the loop reads to one byte past the cap and then refuses. **No oversized or chunked callback has ever been sent by a controller** — the frames measured are small and have a `Content-Length` — so the path this closes has never been seen in use, and it is closed because the endpoint is unauthenticated by necessity, not because anything exercised it |
+| A failed backup's `last_error` no longer names the controller host | **inferred from code** | `07e8cf7` replaced the wrapped `aiohttp` exception text with the endpoint plus the exception class. The reason it matters is an egress fact rather than a cosmetic one: `last_error` reaches the **Last backup** sensor's attributes and edge 62's download, and `REDACT_KEYS` works by key name, so it could never have seen a host inside a message it keeps. Read off the code on 2026-12-01; no test pins the absence of a host in that string |
+| Edges 1a–1e: the candidate channel publishes a gated build with nobody acting | **observed-only for the publication, inferred from the workflow for every gate** | the publication is measured in the weakest possible sense and that is still better than reading the YAML: `GET /repos/bartosekpetr/HomelYnk-HA/releases` reports **`v0.10.0-rc.1`, `prerelease: true`, `draft: false`, published 2026-12-01T06:10:23Z**, read for this revision. Everything *inside* the run is read off the file: the six gates, the detached manifest bump, the `git archive` artefact, the byte-identity check and the prune. 🪤 **The private mirror (edge 1d) has almost certainly never run**, because it is skipped with a warning when `RC_MIRROR_TOKEN` is absent and nothing in this repo can tell whether that secret exists — so treat the mirror as designed-and-unexercised rather than working. And the first run was a manual dispatch, so **the schedule itself is unproven**: one missed slot is best-effort GitHub, and the next slot is the discriminator |
+| `scripts/check_no_house_data.py` finds what it claims to find | **inferred from code**, unit-tested, and **at zero findings against the tree as committed** | `tests/test_rc_scripts.py` covers both scripts. 🪤 Read the limit plainly rather than trusting the name: it is a **pattern gate**, so it catches the shapes this project's own history says leak (an IPv4 literal, a MAC, a group address, a credential matched against the controller's password rule, a push-secret-shaped token) and it **cannot see a room name or an appliance name** — the same blind spot edge 62 has, for the same reason. What covers that is the file-type allowlist and the entity-id count in data files, which is why those exist at all; what does not cover it is anything line-level, in a tree whose own modules are called `sensor.py` and `cover.py`. The structural protection is `git archive`, not this script |
 | Every other spec path (`/sites`, `/node`, `/devices`, `/installations`, bulk and project writes, `POST`/`PUT /locations`) | **inferred from the spec only** | never called by this integration, never probed |
 | Edge 1: HACS offers an update only from a published, non-draft, non-pre-release release | **observed-only** | v0.8.0 was tagged and pushed on 2026-11-22 and HACS offered nothing until the release was published; v0.7.0-beta.1/.2 were published *as* pre-releases and are invisible by default. Seen happening, not deliberately tested, and never bisected against HACS's own source |
 | The certificate-changed reauth card is raised on a real installation | **observed-only** | owner-confirmed 2026-11-22: a controller presenting a different certificate than the pinned one produced the **"Controller certificate changed"** card with the new and previously trusted fingerprints, exactly as the code draws it. **Submitting** that card — `async_update_reload_and_abort`, entry and entity ids preserved — is still **inferred from code**: the owner removed and re-added the entry instead, so that branch has never been run |
@@ -1274,7 +1498,7 @@ controller.
 | Everything HA-runtime: flow steps, registries, scheduler, services, backup hooks, migration | **inferred from code** | `tests/conftest.py` mocks HA when it is not installed, so these are reasoned from the code and from the manual checklist in [docs/development.md](development.md), not asserted by the suite in every environment |
 | Edges 59–61: diagnostics reads the registries, `hass.states` and the coordinator | **observed-only** since 2026-11-28, pure half unit-tested | the whole path has now run twice on the owner's Home Assistant (HA OS 2026.11.3, integration `0.9.0-beta.1` then `0.9.1`) and produced files that were read in full — so this row is no longer read off the code, and the standing worry that it was "the one unexercised path the project is actively depending on" is closed. It is `observed-only` rather than `measured` because nobody constructed the conditions: the files were taken as-is from a live installation, and the three reads themselves (`er.async_entries_for_config_entry`, `dr.async_entries_for_config_entry`, `hass.states.get`) are still mocked in the suite. 🪤 The test that covers the shaping was **red in CI from `a086d28` to `3baacd9`** while passing locally, because it stubbed the registry *row* lookups and not `async_get`; a green local suite was never evidence about this row (see [§6](#6-change-exposure)) |
 | Edge 60's join: `stale_entities` names an entity whose controller id is no longer exported | **observed-only 2026-11-29** for the join, ⚪ still **inferred** for the premise under it | the join ran against a real registry and worked: **73** entities reported `no_longer_exported`, exactly the same 73 that were unavailable, with the 23 `numeric_suffix` entities inside that set and every other `review` category at 0. Its unit tests still pin the ranking (any dashed id inside the unique id matches, so a scene button matches on the datapoint in the middle of it rather than its trailing enum member; an entity with no controller id is never stale; an export of zero ids reports nothing). 🪤 **What the live run did *not* settle is the premise**, and it is worth being exact about why: 60 of the 73 came from scratch widgets that were **deleted**, which explains a missing id without saying anything about recreation, and the 13 owner-side ones are consistent with a bulk import having rebuilt their tiles but were not watched happening. Id stability across widget **edits and renames** is measured; stability across a delete-and-rebuild is the opposite claim and still **nobody has measured it**. So: the join is now evidence rather than code-reading, the *deletion* half of the mechanism is confirmed, and the *recreation* half remains a well-supported inference |
-| No Touch widget on firmware 3.1.0 has a **colour-temperature** slot | **measured — an absence, over the catalogue rather than a sample** | 2026-11-27, SMA-246. The skillset's widget rig reads the controller's *own* widget catalogue and builds **every** type in it (not the `app`-tagged subset) with all optional slots populated, recording each type's full slot definition: across **47 types and 269 distinct slots** the only colour slots are `se-rgb-dimmer`'s `rgb`/`rgb-status` (DPT 232.600) and `se-rgbw-dimmer`'s four DPT 5.001 channels. Three independent corroborations in the same data: the nine lighting-system widgets publish only DPT 1.001/5.001/9.001/232.600; the catalogue's slot datatypes are the majors 1, 5, 7, 9, 12, 14, 16, 20 and 232, with no 7.600 and no 242/249/250.600; and DPT **250.600** — the controller's own catalogue entry "3 byte DALI brightness and color temperature control" — is used by no slot of any widget, including both DALI group widgets. An enumeration can establish an absence in a way a sample cannot, which is why this row is `measured` and the sentence it replaced in [§3](#explicitly-not-part-of-this-system) was only asserted. **What was not checked**, because it needs the owner's controller rather than the catalogue: what one particular tile in their installation currently publishes. It cannot change the conclusion — no configuration of any widget produces a colour-temperature datapoint — so it is worth asking only if they want to know what that tile is |
+| No Touch widget on firmware 3.1.0 has a **colour-temperature** slot | **measured — an absence, over the catalogue rather than a sample** | 2026-11-27, SMA-246. The skillset's widget rig reads the controller's *own* widget catalogue and builds **every** type in it (not the `app`-tagged subset) with all optional slots populated, recording each type's full slot definition: across **47 types and 269 distinct slots** the only colour slots are `se-rgb-dimmer`'s `rgb`/`rgb-status` (DPT 232.600) and `se-rgbw-dimmer`'s four DPT 5.001 channels. ✅ **Re-checked on 2026-11-30 against the regenerated matrix — 49 types and 281 slots — with the same answer**: still 0 colour-temperature slots and still no DPT 250.600, 7.600 or 242.600 anywhere. A wider enumeration reaching the same absence strengthens this row rather than aging it. Three independent corroborations in the same data: the nine lighting-system widgets publish only DPT 1.001/5.001/9.001/232.600; the catalogue's slot datatypes are the majors 1, 5, 7, 9, 12, 14, 16, 20 and 232, with no 7.600 and no 242/249/250.600; and DPT **250.600** — the controller's own catalogue entry "3 byte DALI brightness and color temperature control" — is used by no slot of any widget, including both DALI group widgets. An enumeration can establish an absence in a way a sample cannot, which is why this row is `measured` and the sentence it replaced in [§3](#explicitly-not-part-of-this-system) was only asserted. **What was not checked**, because it needs the owner's controller rather than the catalogue: what one particular tile in their installation currently publishes. It cannot change the conclusion — no configuration of any widget produces a colour-temperature datapoint — so it is worth asking only if they want to know what that tile is |
 | Edge 62: `redact()` keeps the owner's host, credentials, MAC/serial and callback path out of the downloaded file | **inferred from code**, unit-tested | the gate is a **key-name blocklist** (`password`, `backup_password`, `username`, `host`, `certificate_fingerprint`, `unique_id`, `device_id`, `callback_path`, `secret`), applied at any depth. 🪤 A key-name gate is exactly the shape `AGENTS.md` §5 warns about — "a list is not a gate" — because a value can ride out under a key nobody listed, and the entry's `data` is passed through wholesale. The one field that could re-introduce the host is **`api_base`, which is not redacted**; it is safe only because `api.py`'s setter regex-guards it to a plain path and rejects anything containing `//`, so it holds `/api/w4knx/3rdparty/v1` and never a URL. **That is a guarantee enforced in a different file from the redactor, and no test pins the pair** — checked by reading both on 2026-11-26, not by running them. `port` is unredacted by choice. The signing secret is not reachable from here at all: the push manager does not expose it |
 | Edge 62's payload deliberately carries the installation's own group object names, room names and current values, and a key-name gate structurally cannot see them | **inferred from code** for the content, on a **leak class measured 2026-11-26** for the blind spot | read off `diagnostics_utils.py` and `diagnostics.py` on 2026-11-27: every datapoint row keeps `title` and `value`, every function row keeps `title` and `location_id`, each device row keeps `name` (`name_by_user or name`) and `area_id` — which `entity.py` suggests from the controller's own room name — and each entity row keeps its name and state. None of those keys is in `REDACT_KEYS`, and none could be: the title is **the** diagnosis, because a leftover datapoint entity is named from it. The blind spot is not hypothetical. The skillset's own artefacts carried three real group-object names in twelve places while *both* its gates passed them — the value stage keyed on credential-shaped facts and could not look at a label, and because it reads raw bytes a JSON `\uXXXX` escape hid one of the three from it entirely (`AGENTS.md` §5–§6, 2026-11-26). So the honest statement of this edge is: the redactor is a credential gate, the label gate is a **sentence in `README.md`** asking the user to read the file first, and `AGENTS.md` states the rule as safe-privately / not-safe-in-public. This repo's own tracked tree was swept on the same date and carries no house label |
 | Edge 62 is the only egress from this system that is **not** to the controller | **inferred from code** for the claim, **observed-only** for the payload | everything else crosses the boundary at the bottom of §1 to a device on the owner's LAN. This one crosses to a human, and nothing in Home Assistant warns a user what is in the file before it downloads — see the row above for what that is. 🆕 Two real payloads have now been produced and read in full (2026-11-28, 2026-11-29), so what the file contains is no longer only reasoned from the code: the installation's own function and datapoint titles, room-derived areas, device names and every current value were all in there as drawn, under no redacted key. One field has since joined them from outside the system — the push `reason`, carrying the controller's own refusal sentence — which is why `safe_error_detail` drops anything host-shaped rather than trimming it |
@@ -1336,6 +1560,23 @@ controller.
   coincidence of the measurement window. The defaults date from the ETS import that created the
   objects. *A correlation with `uptime` is cheap, because `uptime` correlates with everything that
   has not changed recently.*
+- **A candidate on a controller.** The channel publishes; nothing in this repo installs, and
+  nothing here can see whether a candidate was ever taken, by whom, or how it behaved. That is the
+  gap the channel exists to close and it can only be closed by the owner, per controller. Two
+  smaller things inside the same run are also unobserved: the **private mirror** (edge 1d), which is
+  skipped with a warning whenever `RC_MIRROR_TOKEN` is absent and which nothing here can confirm has
+  ever run; and the **schedule**, since the only published candidate so far was dispatched by hand
+  after GitHub dropped the first cron slot.
+- **Whether `rc_version.py`'s base guess is ever wrong in the way it predicts.** It takes the next
+  *minor* of the highest stable tag, and its own docstring names the case that breaks: a patch
+  release cut *after* candidates for the next minor already exist, where semver puts `0.10.0-rc.1`
+  above `0.9.3` and the candidate channel would offer an older tree as newer. The `--base` override
+  and the `RC_BASE_VERSION` repository variable exist for it; neither has been exercised, and the
+  situation has not arisen.
+- **A removal through edge 63.** Nobody has pressed the button. The decision is unit-tested, the
+  hook is read off the code, and the whole path needs a release and a Home Assistant restart before
+  it can be observed — so what a user actually sees on a device page, and whether the live and
+  controller refusals read sensibly to them, is unknown.
 - Multi-controller setups. The code supports them (`hass.data[DOMAIN]` is keyed by `entry_id`,
   pruning and filenames are per host, the service fans out), but nothing in the repo records this
   being run against two controllers at once.
@@ -1358,3 +1599,10 @@ between them actually changed. Dependency bumps, test-only changes, copy edits a
 are not changes to this diagram.
 
 Both Mermaid blocks on this page are validated by parsing them with `mermaid.parse`, not by eye.
+For this revision: 2 blocks, 0 failures.
+
+One thing this page cannot do for itself, and it is new as of this revision: **the candidate
+channel changes the repository without a commit on `main`.** A candidate's manifest bump lives on a
+detached commit, so `git log <baseline>..HEAD` will never show it and a future upkeep run diffing
+only `main` is right to ignore it. What *would* be a change to this page is the workflow file, the
+two scripts, or the channel's own shape — not the fact that it published again last night.
