@@ -188,6 +188,8 @@ def test_backup_transport_error_does_not_carry_the_host():
         "Cannot connect to host 192.168.1.x:443 ssl:default"
     )
     with pytest.raises(WiserKnxConnectionError) as exc:
-        asyncio.run(_client(session).async_get_backup("/scada-main/general/backup", "pw"))
+        asyncio.run(
+            _client(session).async_get_backup("/scada-main/general/backup", "pw")
+        )
     assert "192.168.1.x" not in str(exc.value)
     assert "ClientConnectionError" in str(exc.value)
