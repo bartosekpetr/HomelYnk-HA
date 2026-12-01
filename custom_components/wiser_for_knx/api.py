@@ -635,7 +635,11 @@ class WiserKnxClient:
                 f"Backup request to {kind_path} timed out"
             ) from err
         except aiohttp.ClientError as err:
-            raise _connection_error(f"Backup request failed: {err}", err) from err
+            # The exception text names the controller host; it reaches a state attribute and
+            # the diagnostics download, so keep the class only.
+            raise _connection_error(
+                f"Backup request to {kind_path} failed: {type(err).__name__}", err
+            ) from err
 
     async def write_datapoint_value(self, datapoint_id: str, value: Any) -> bool:
         """Write value to a datapoint using PUT /datapoints/values."""

@@ -294,13 +294,22 @@ class WiserKnxPushManager:
         The endpoint cannot require Home Assistant's own auth - the controller
         speaks HTTP Basic and nothing else - and the signature can only be
         checked once the whole body is buffered, so the size is bounded first.
+        A chunked request has no Content-Length, so the read itself is capped
+        at one byte past the limit rather than measured after the fact.
         """
         length = request.content_length
         if length is not None and length > MAX_CALLBACK_BODY:
             self._reject("oversized")
             return None
         try:
-            body = await request.read()
+            # StreamReader.read(n) returns whatever has arrived, not n bytes,
+            # so loop until EOF or until the cap is passed.
+            body = b""
+            while len(body) <= MAX_CALLBACK_BODY:
+                chunk = await request.content.read(MAX_CALLBACK_BODY + 1 - len(body))
+                if not chunk:
+                    break
+                body += chunk
         except Exception as err:  # noqa: BLE001 - a broken request is just dropped
             _LOGGER.debug("Could not read a callback body: %s", err)
             self._reject("unreadable")
