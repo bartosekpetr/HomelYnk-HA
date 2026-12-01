@@ -53,6 +53,19 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
+- **The certificate section now says what the controller's certificate actually
+  is.** Two things were measured on a real unit. Installing the controller's
+  certificate as a trusted authority **cannot** work: the firmware generates it
+  without a `subjectAltName` and names it `Wiser for KNX`, with spaces, so no IP
+  address and no host name can ever match it — trusting it just changes the error.
+  Confirming the fingerprint once is the only route, and the README says so
+  instead of leaving it to be discovered. And the controller *keeps* its
+  certificate — fixed file, regenerated only if that file is missing or empty,
+  preserved across a firmware upgrade — so a **"Controller certificate changed"**
+  card is no longer described as routine. The advice is now to compare the new
+  fingerprint against the controller before submitting the card, because on this
+  hardware something had to have replaced the certificate for the card to appear.
+
 - **Troubleshooting: every reading is 0 and nothing ever changes.** Measured on
   a real unit: a controller with no working path to the KNX bus answers every
   read with the value its group objects were created with, for ever, while the

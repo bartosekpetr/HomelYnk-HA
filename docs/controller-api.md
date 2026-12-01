@@ -7,6 +7,59 @@ Applies to a Wiser for KNX controller (firmware 3.1.0, `i.MX6UL LM2i`), also spa
 - HTTPS on port 443 with a self-signed certificate; HTTP Basic auth (default user `admin`).
 - Both APIs share host, port and credentials.
 
+### The certificate: durable, and unvalidatable by anyone
+
+Two measurements that between them decide what `tls.py` can offer a user. Both
+were taken on a live controller and are reported here on their own description,
+not on a link (the research repo they come from is private).
+
+**It cannot be validated, which is a stronger statement than "self-signed"**
+(measured 2026-11-29). `openssl x509 -text` reads `Subject: CN = Wiser for KNX`
+with **no X.509 extensions at all**, hence no `subjectAltName`. An IP host never
+falls back to CN, and this CN contains spaces so it cannot be a hostname either:
+**there is no host string that validates against this certificate.** The
+generator is `px5g selfsigned`, which cannot emit a SAN. So the obvious user
+workaround — install the certificate as a trusted CA — is correct *and*
+insufficient: it fails one layer further in, with a host-name mismatch instead
+of an unknown-issuer error, which reads as "nearly working". This is why
+`api.py::tls_setting` treats a pinned fingerprint as the primary mode rather
+than a fallback for the impatient: plain `verify_ssl=True` cannot succeed
+against this hardware however the user's trust store is arranged. Confirmed from
+the client side in the same round — the four arms `verify=True` /
+`verify=False` / `verify=<ca bundle>` / `verify` unset all answer **200** with the
+correct pin and all **refuse** with a wrong one, so the pin decides and the
+per-call verify flag cannot weaken or strengthen it.
+
+**It is durable, but not immutable** (re-measured 2026-12-01). nginx serves it
+from a fixed path, the init script regenerates it **only when that file is
+absent or empty**, and the firmware's upgrade keep-list preserves it: the
+fingerprint recorded on 2026-11-20 still matched on 2026-12-01, across a
+firmware upgrade. What *moves* it is a write to the controller's HTTPS
+certificate configuration, or its `regen` — a controller-side administrative
+action with a cross-cutting blast radius, since it breaks every pin at once.
+🪤 **So a "Controller certificate changed" card is not a routine event on this
+hardware**, and the README no longer describes it as one. Read it as evidence
+that something re-generated or replaced the certificate, and confirm the new
+fingerprint against the controller rather than submitting the card on sight.
+⬛ This also qualifies an earlier entry in this project's own record: the card
+raised on the v0.8.0-beta.2 upgrade was attributed to "the controller presents a
+different certificate than the pinned one", and the certificate on that unit was
+durable across that whole window — so whatever raised it, a controller-side
+certificate change is now the *least* likely explanation. The card itself
+behaved as designed, which is what that round was testing; the trigger is
+unexplained and nothing depends on it.
+
+🪤 **Do not transplant the firmware realm's credential throttle onto these two
+APIs.** The same round measured that a *wrong* credential on the controller's
+web realm is held for ~20.5 s and then answered with a `302` to `/login?err` —
+never a `401` — so a client making several requests blows its own timeout budget
+and reports a connection timeout that names nothing about authentication. That
+is the realm in front of the web UI and the controller's Lua app pages. It has
+**not** been measured on the 3rd-party or management API, and what *is* known of
+those points the other way: an unauthenticated `POST /subscribe` answers `401`
+promptly. So a setup timeout here is not evidence of a mistyped password, and
+nothing in `config_flow.py` should be rewritten as though it were.
+
 ## 1. KNX IoT 3rd Party API – `/api/w4knx/3rdparty/v1`
 
 Spec: `schneider_knx_iot_3rdparty_v1_openapi.json` (repo root). JSON:API style.
