@@ -1,4 +1,5 @@
-"""Tests for the two pure helpers the release-candidate workflow leans on.
+"""Tests for the two pure helpers the release-candidate workflow leans on, and
+for the one decision in that workflow that is not a Python helper at all.
 
 `scripts/check_no_house_data.py` is the one gate in this repository whose job is
 to stop something irreversible: a release asset on a public repo is world-readable
@@ -6,16 +7,27 @@ permanently, and deleting it does not unpublish it. So its tests are written the
 way this project writes a measurement — the negative result is only worth having
 once the instrument has been shown to produce a positive one, which is why every
 shape it looks for is planted here and asserted to be found.
+
+The last section drives the publisher's own "is there a candidate to cut?" shell
+against a synthetic git repository. It is here because that step decides whether
+something gets published and was the one part of the channel with no test behind
+it — which is how it came to read a stable release's own `manifest.json` bump as
+an installable change for a whole release cycle (fixed 2026-12-02, one slot
+before it would have published a candidate identical to v0.10.0).
 """
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from scripts.check_no_house_data import check, scan_text
 from scripts.rc_version import highest_stable, next_base, next_counter, next_version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-candidate.yml"
 
 # The tag list of this repository as of v0.9.2, stable and pre-release mixed.
 REAL_TAGS = [
@@ -234,3 +246,207 @@ def test_json_outside_the_allowlist_and_entity_id_dumps_are_refused(tmp_path):
     ids = " ".join(f"sensor.s{i}" for i in range(11))
     (pkg / "services.yaml").write_text(f"# {ids}\n")
     assert any("distinct entity IDs" in f for f in check([tmp_path]))
+
+
+# --- the publisher's decision step ---------------------------------------------
+#
+# `release-candidate.yml`'s `decide` step answers the only question in this
+# channel that can cause a publish, and it is shell rather than Python. So it is
+# *driven* here instead of reimplemented: the script is lifted out of the
+# workflow and run against a synthetic repository whose tag graph has the shapes
+# the real one has. A reimplementation would pin this file's reading of the rule
+# rather than the rule, which is the mistake AGENTS.md records twice.
+
+
+def _git(lab: Path, *args: str, when: str | None = None) -> str:
+    env = dict(os.environ)
+    env["GIT_AUTHOR_NAME"] = "t"
+    env["GIT_AUTHOR_EMAIL"] = "t@example.invalid"
+    env["GIT_COMMITTER_NAME"] = "t"
+    env["GIT_COMMITTER_EMAIL"] = "t@example.invalid"
+    if when is not None:
+        env["GIT_AUTHOR_DATE"] = when
+        env["GIT_COMMITTER_DATE"] = when
+    done = subprocess.run(
+        [shutil.which("git"), *args],
+        cwd=lab,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+def _decision_script() -> str:
+    """Lift the `decide` step's shell out of the workflow, dedented."""
+    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == "id: decide":
+            start = index
+            break
+    assert start is not None, "the decide step is gone from the workflow"
+    run_at = None
+    for index in range(start, len(lines)):
+        if lines[index].strip() == "run: |":
+            run_at = index
+            break
+    assert run_at is not None, "the decide step has no run block"
+    indent = len(lines[run_at]) - len(lines[run_at].lstrip())
+    body = []
+    for line in lines[run_at + 1 :]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line[indent + 2 :] if line.strip() else "")
+    script = "\n".join(body)
+    assert "cut=true" in script, "the extracted block is not the decision"
+    return script + "\n"
+
+
+def _build_lab(lab: Path) -> dict[str, str]:
+    """A repository shaped like this one, and the commits worth naming.
+
+    In order: a released tree, a product change, a candidate cut from it as a
+    detached manifest bump, a docs-only day, a stable release that bumps the
+    manifest *on main*, another docs-only day, and a product change.
+    """
+    pkg = lab / "custom_components" / "wiser_for_knx"
+    pkg.mkdir(parents=True)
+    docs = lab / "docs"
+    docs.mkdir()
+    _git(lab, "init", "--quiet", "--initial-branch", "main")
+    at = {}
+
+    def commit(message: str, when: str) -> str:
+        _git(lab, "add", "-A")
+        _git(lab, "commit", "--quiet", "-m", message, when=when)
+        return _git(lab, "rev-parse", "HEAD")
+
+    def manifest(version: str) -> None:
+        (pkg / "manifest.json").write_text(f'{{"version": "{version}"}}\n')
+
+    manifest("0.1.0")
+    (pkg / "datapoints.py").write_text("ROLES = {}\n")
+    (docs / "development.md").write_text("one\n")
+    at["released"] = commit("the 0.1.0 tree", "2026-01-01T00:00:00Z")
+    _git(lab, "tag", "v0.1.0")
+
+    (pkg / "datapoints.py").write_text("ROLES = {'a': 1}\n")
+    at["code"] = commit("a product change", "2026-01-02T00:00:00Z")
+
+    # The candidate. Its FIRST PARENT being the tree it was cut from is the
+    # whole of the detection, and the bump is not on any branch - so this has
+    # to be built detached, exactly as the workflow builds it.
+    _git(lab, "checkout", "--detach", "--quiet", at["code"])
+    manifest("0.2.0-rc.1")
+    at["candidate"] = commit("Release candidate 0.2.0-rc.1", "2026-01-03T00:00:00Z")
+    _git(lab, "tag", "v0.2.0-rc.1")
+    _git(lab, "checkout", "--quiet", "main")
+
+    (docs / "development.md").write_text("two\n")
+    at["docs"] = commit("docs only", "2026-01-04T00:00:00Z")
+
+    # The stable cut. docs/development.md's process bumps manifest.json on main,
+    # and that file lives under custom_components - which is the trap below.
+    manifest("0.2.0")
+    at["release"] = commit("Release v0.2.0", "2026-01-05T00:00:00Z")
+    _git(lab, "tag", "v0.2.0")
+
+    (docs / "development.md").write_text("three\n")
+    at["docs_after"] = commit("docs after the release", "2026-01-06T00:00:00Z")
+
+    (pkg / "datapoints.py").write_text("ROLES = {'a': 1, 'b': 2}\n")
+    at["code_after"] = commit("a product change after it", "2026-01-07T00:00:00Z")
+    return at
+
+
+@pytest.fixture
+def publisher(tmp_path):
+    """`(commits, decide)` - `decide(head)` runs the workflow's own shell."""
+    if shutil.which("bash") is None or shutil.which("git") is None:
+        pytest.skip("the decide step is shell and needs bash and git")
+    lab = tmp_path / "repo"
+    lab.mkdir()
+    at = _build_lab(lab)
+    script = tmp_path / "decide.sh"
+    script.write_text(_decision_script(), encoding="utf-8")
+    answers = tmp_path / "github_output"
+
+    def decide(head: str, force: bool = False) -> dict[str, str]:
+        _git(lab, "checkout", "--detach", "--quiet", head)
+        answers.write_text("")
+        env = dict(os.environ)
+        env["GITHUB_OUTPUT"] = str(answers)
+        env["FORCE"] = "true" if force else "false"
+        done = subprocess.run(
+            [shutil.which("bash"), str(script)],
+            cwd=lab,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stderr
+        answer = {}
+        for line in answers.read_text().splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                answer[key] = value
+        answer["log"] = done.stdout
+        return answer
+
+    return at, decide
+
+
+def test_a_stable_release_does_not_schedule_a_candidate_of_itself(publisher):
+    """The regression this section exists for, and it published nothing only
+    because it was caught one slot early (2026-12-02).
+
+    A stable cut bumps `manifest.json` on `main`. Compared against the last
+    *candidate's* tree alone, that bump is a change under `custom_components`
+    with no product in it, so the night after every release used to answer CUT
+    and would have published an `-rc.1` byte-identical to the release.
+    """
+    at, decide = publisher
+    answer = decide(at["docs_after"])
+    assert answer["cut"] == "false", answer["log"]
+    # The notice names the bound that was used, which is the real assertion:
+    # the release, not the older candidate's tree.
+    assert at["release"][:7] in answer["log"], answer["log"]
+
+
+def test_a_product_change_after_a_stable_release_still_cuts(publisher):
+    # The other half of the fix: a later bound must not hide a real change.
+    at, decide = publisher
+    answer = decide(at["code_after"])
+    assert answer["cut"] == "true", answer["log"]
+    assert answer["changed_since"] == at["release"]
+
+
+def test_a_docs_only_day_publishes_nothing(publisher):
+    at, decide = publisher
+    answer = decide(at["docs"])
+    assert answer["cut"] == "false", answer["log"]
+    # Here the candidate's tree is the later of the two bounds and still wins.
+    assert at["code"][:7] in answer["log"], answer["log"]
+
+
+def test_a_tree_a_candidate_already_covers_publishes_nothing(publisher):
+    at, decide = publisher
+    answer = decide(at["code"])
+    assert answer["cut"] == "false", answer["log"]
+    assert "v0.2.0-rc.1 was already cut" in answer["log"], answer["log"]
+
+
+def test_a_tip_that_is_already_released_publishes_nothing(publisher):
+    at, decide = publisher
+    answer = decide(at["release"])
+    assert answer["cut"] == "false", answer["log"]
+    assert "already released" in answer["log"], answer["log"]
+
+
+def test_force_overrides_every_gate(publisher):
+    at, decide = publisher
+    for name in ("code", "docs", "release", "docs_after"):
+        answer = decide(at[name], force=True)
+        assert answer["cut"] == "true", (name, answer["log"])

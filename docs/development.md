@@ -85,9 +85,11 @@ It does **not** replace the process above. A candidate is never promoted by itse
 
 1. `main`'s tip is not already a release.
 2. No candidate has been cut from this exact tree. A candidate commit's **first parent** is the commit it was cut from, which is how this is detected without a candidate version ever landing on `main`.
-3. Something under `custom_components/` or `hacs.json` has changed since the tree the last candidate was cut from. A docs-only day publishes nothing.
+3. Something under `custom_components/` or `hacs.json` has changed since the **later** of the tree the last candidate was cut from and the newest **stable release** commit. A docs-only day publishes nothing.
 
 A quiet night costs one checkout and stops before installing Python. `force: true` on a manual run overrides all three.
+
+🪤 **Why gate 3 compares against the stable release too, since it is not obvious and it was wrong until 2026-12-02.** A stable cut bumps `manifest.json` on `main`, and that file lives under `custom_components/` — so for one night after every release, the diff against the last *candidate's* tree is non-empty with nothing in it but a version string. The publisher would then cut an `-rc.1` whose tree is byte-identical to the release it followed, and an installation with beta versions enabled would be offered it as "newer" with no product change in it. Taking the later of the two bounds is what makes "only when there are changes" mean the product rather than the version number. An earlier bound can only widen the diff, so this can never hide a real change — verified by simulating every decision path against the real tag graph, including a code change landing after a release.
 
 **What the version means.** `X.Y.Z` is the next *minor* of the newest stable tag (`scripts/rc_version.py`), and `N` counts **tags**, not releases, so a pruned candidate's number is never reissued. It is a label, not a claim: nobody has decided that the next stable release is `X.Y.Z`. If the owner cuts a patch release after candidates for the next minor already exist, set the repository variable `RC_BASE_VERSION` (or the `base` input) so later candidates sort above it.
 

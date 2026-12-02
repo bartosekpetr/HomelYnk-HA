@@ -136,20 +136,43 @@ jobs:
           # 3. Did the move touch anything a user installs? The owner asked for
           #    "nightly if there are changes", and a docs-only day is not a
           #    change to the product. The comparison point is derived, not
-          #    stored: the tree the newest candidate was cut from, or failing
-          #    that the newest release.
+          #    stored, and it is the LATER of two commits that main descends
+          #    from: the tree the newest candidate was cut from, and the newest
+          #    stable release itself.
+          #
+          # 🪤 Taking the candidate's alone -- which is what this did until
+          #    2026-12-02 -- makes every stable release schedule one spurious
+          #    candidate the night after it. A stable cut bumps `manifest.json`
+          #    ON main (docs/development.md), that file lives under
+          #    `custom_components`, and nothing else has to move for the diff
+          #    below to be non-empty: the publisher would then cut an `-rc.1`
+          #    whose tree is byte-identical to the release it followed, and a
+          #    beta-enabled installation would be offered it as "newer" with no
+          #    product change in it. Caught by the watcher one slot before it
+          #    would have published v0.11.0-rc.1 off the v0.10.0 bump.
           since=""
           newest_rc="$(git tag --list 'v*-rc.*' --sort=-creatordate | head -1)"
+          newest_release="$(git tag --list 'v*' --sort=-creatordate | grep -v -- '-rc\.' | head -1 || true)"
+          bounds=""
           if [ -n "$newest_rc" ]; then
-            since="$(git rev-parse --verify --quiet "${newest_rc}^{commit}^1" || true)"
+            bounds="$bounds $(git rev-parse --verify --quiet "${newest_rc}^{commit}^1" || true)"
           fi
-          if [ -z "$since" ]; then
-            newest_release="$(git tag --list 'v*' --sort=-creatordate | grep -v -- '-rc\.' | head -1 || true)"
-            if [ -n "$newest_release" ]; then
-              since="$(git rev-parse --verify --quiet "${newest_release}^{commit}" || true)"
+          if [ -n "$newest_release" ]; then
+            bounds="$bounds $(git rev-parse --verify --quiet "${newest_release}^{commit}" || true)"
+          fi
+          for bound in $bounds; do
+            # Only a commit main actually descends from can bound a diff; a tag
+            # cut on a history this tip does not contain tells us nothing.
+            git merge-base --is-ancestor "$bound" "$head" 2>/dev/null || continue
+            # Keep the later one. `--is-ancestor` is reflexive, so equal bounds
+            # settle on themselves, and two parallel bounds keep the first --
+            # the conservative direction, since an earlier bound can only make
+            # the diff wider and so can never hide a real change.
+            if [ -z "$since" ] || git merge-base --is-ancestor "$since" "$bound" 2>/dev/null; then
+              since="$bound"
             fi
-          fi
-          if [ -n "$since" ] && git merge-base --is-ancestor "$since" "$head" 2>/dev/null; then
+          done
+          if [ -n "$since" ]; then
             if git diff --quiet "$since" "$head" -- custom_components hacs.json; then
               if [ "$FORCE" != "true" ]; then
                 echo "::notice::No candidate: nothing under custom_components or hacs.json has changed since $(git rev-parse --short "$since")."
