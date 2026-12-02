@@ -517,12 +517,24 @@ jobs:
       # and nothing else** -- it does not need, and must not be given, any access
       # to this repository or to the controller.
       #
-      # Until that secret exists the step warns and skips rather than failing. By
-      # this point the public candidate is published and installable, and one
-      # missing piece of one-time setup is not a build failure -- a red run on a
-      # candidate that shipped fine is how a pipeline teaches people to ignore
-      # it. If the secret IS set and the mirror then fails, that is a real fault
-      # and the run goes red, because the owner asked for this copy.
+      # 🔴 **That secret is deliberately unset, so this step is expected to skip.**
+      # The owner declined to mint the PAT on 2026-12-02: their agent's own
+      # managed credential already reaches every repository they own (verified,
+      # admin and push on the mirror), so the mirror leg runs agent-side instead
+      # -- see `scripts/mirror_backlog.py`, which is the decision it makes, and
+      # `docs/development.md`. That credential is minted per invocation by a
+      # broker and is never visible to the agent, so it cannot be pasted in here;
+      # it is also broad-scope and platform-managed, where this step wants one
+      # repository and nothing else. So the skip below is a **notice, not a
+      # warning**: a candidate that shipped fine must not annotate itself as
+      # though something failed, or the next real annotation gets ignored too.
+      #
+      # The step is kept rather than deleted because it is strictly better than
+      # the agent leg if the secret ever does appear -- same build, same minute,
+      # no second actor -- and because deleting it would lose the only written
+      # record of how the mirror is meant to be fed. If the secret IS set and the
+      # mirror then fails, that is a real fault and the run goes red, because the
+      # owner asked for this copy.
       - name: Mirror the candidate to the private repo
         if: steps.decide.outputs.cut == 'true'
         env:
@@ -534,7 +546,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${MIRROR_TOKEN:-}" ]; then
-            echo "::warning title=Private mirror not configured::v${VERSION} was published here but not mirrored to ${MIRROR_REPO}. Add a repository secret RC_MIRROR_TOKEN (a fine-grained PAT with Contents: read and write on ${MIRROR_REPO} only) and the next candidate will be mirrored. See docs/development.md."
+            echo "::notice title=Private mirror is fed agent-side::v${VERSION} is published here and will be mirrored to ${MIRROR_REPO} by the owner's agent, which holds a credential that reaches it. This is the configured arrangement (2026-12-02), not missing setup. Setting the repository secret RC_MIRROR_TOKEN would move the mirror back into this run; see docs/development.md."
             exit 0
           fi
 

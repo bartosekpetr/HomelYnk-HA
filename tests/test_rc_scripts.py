@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from scripts.check_no_house_data import check, scan_text
+from scripts.mirror_backlog import candidates, unmirrored
 from scripts.rc_version import highest_stable, next_base, next_counter, next_version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -450,3 +451,81 @@ def test_force_overrides_every_gate(publisher):
     for name in ("code", "docs", "release", "docs_after"):
         answer = decide(at[name], force=True)
         assert answer["cut"] == "true", (name, answer["log"])
+
+
+# --- which candidates the private mirror is missing -------------------------
+#
+# The mirror leg runs agent-side rather than in CI (the owner declined to mint a
+# PAT on 2026-12-02; see `scripts/mirror_backlog.py`), so its decision has no
+# workflow around it to constrain it. That makes these the only thing standing
+# between a mis-read of two tag lists and either a backlog of everything or a
+# silent gap in the owner's archive.
+
+
+def test_only_candidate_tags_are_mirrored():
+    # A stable release, a beta and a plain branch name are all somebody else's.
+    tags = ["v0.10.0", "v0.9.0-beta.1", "v0.10.0-rc.1", "rc", "v0.8.1-beta.1"]
+    assert candidates(tags) == ["v0.10.0-rc.1"]
+
+
+def test_candidates_sort_by_version_not_by_string():
+    # The string order puts rc.10 before rc.2, which would mirror them in an
+    # order that leaves `rc` on an older tree than the newest candidate.
+    tags = ["v0.10.0-rc.2", "v0.10.0-rc.10", "v0.9.0-rc.1", "v0.10.0-rc.1"]
+    assert candidates(tags) == [
+        "v0.9.0-rc.1",
+        "v0.10.0-rc.1",
+        "v0.10.0-rc.2",
+        "v0.10.0-rc.10",
+    ]
+
+
+def test_the_real_backlog_of_2026_12_02():
+    # The two candidates that existed when the owner declined the PAT, against a
+    # mirror that held neither. Both were back-filled by hand that morning.
+    public = ["v0.9.2", "v0.10.0", "v0.10.0-rc.1", "v0.10.0-rc.2"]
+    assert unmirrored(public, []) == ["v0.10.0-rc.1", "v0.10.0-rc.2"]
+
+
+def test_a_mirror_that_is_up_to_date_has_no_backlog():
+    public = ["v0.10.0", "v0.10.0-rc.1", "v0.10.0-rc.2"]
+    mirror = ["v0.10.0-rc.1", "v0.10.0-rc.2"]
+    assert unmirrored(public, mirror) == []
+
+
+def test_an_empty_public_list_mirrors_nothing():
+    # A failed or unauthenticated read of the releases API is an empty list, not
+    # an empty channel. Acting on it is how a read failure becomes a decision.
+    assert unmirrored([], ["v0.10.0-rc.1"]) == []
+    assert unmirrored([], []) == []
+
+
+def test_a_candidate_only_the_mirror_still_has_is_not_drift():
+    # The public list is pruned to the newest few and the mirror never is, so
+    # this is the channel working. It must not read as something to reconcile.
+    public = ["v0.10.0", "v0.10.0-rc.3"]
+    mirror = ["v0.10.0-rc.1", "v0.10.0-rc.2", "v0.10.0-rc.3"]
+    assert unmirrored(public, mirror) == []
+
+
+def test_a_leading_v_does_not_make_a_tag_look_unmirrored():
+    # The releases API reports `tag_name` and `git tag --list` reports a ref; if
+    # one of them ever drops the `v` the backlog must not double every entry.
+    assert unmirrored(["v0.10.0-rc.1"], ["0.10.0-rc.1"]) == []
+    # And the tag is returned as it was given, because that is what gets pushed.
+    assert unmirrored(["0.11.0-rc.1"], []) == ["0.11.0-rc.1"]
+
+
+def test_the_backlog_script_runs_as_a_command(tmp_path):
+    public = tmp_path / "public.txt"
+    mirror = tmp_path / "mirror.txt"
+    public.write_text("v0.10.0\nv0.10.0-rc.1\nv0.10.0-rc.2\n", encoding="utf-8")
+    mirror.write_text("v0.10.0-rc.1\n", encoding="utf-8")
+    result = subprocess.run(
+        ["python3", "-m", "scripts.mirror_backlog", str(public), str(mirror)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.split() == ["v0.10.0-rc.2"]
