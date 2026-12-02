@@ -536,3 +536,49 @@ def test_an_energy_function_becomes_five_readings_and_no_composite():
     assert [spec["datapoint_id"] for spec in plan[PLATFORM_BINARY_SENSOR]] == ["status"]
     assert plan.get(PLATFORM_SELECT) is None
     assert plan.get(PLATFORM_NUMBER) is None
+
+
+def test_the_energy_equipment_the_wizard_writes_becomes_two_readings():
+    """The shape the controller-side wizard's Energy half actually publishes.
+
+    `bartosekpetr/wiser-knx-wizard` `0.1.18` creates Energy-app *equipments*
+    rather than Touch tiles by hand, and that version is the first whose tiles
+    carry the `widget_type` the export index keys on - so this shape can reach
+    an installation. It is narrower than the five-slot
+    `test_an_energy_function_becomes_five_readings_and_no_composite` above in
+    two ways that both come from the wizard's own tables: its `ENERGY_ATTR`
+    binds exactly two slots, `object-energy-consumption` and
+    `object-active-power`, and its `ENERGY_FAMILY` is `custom` rather than the
+    measured `grid`, so the function's second `@type` is a URN this repo had
+    never been handed.
+
+    Neither moves a decision: the `custom` family must not tempt
+    `classify_function` away from `sensor`, the two bound slots keep the roles
+    `DPA_ROLES` already measures for them, and the three unbound slots export
+    nothing, so there is no leftover entity and no datapoint without a role.
+    """
+    functions = _func(
+        "equipment",
+        [
+            "urn:knx:fct.power",
+            "urn:knx:fct.schneider.power.equipment.custom",
+        ],
+        _dp("ap", "dic:dpa.65531.51", "urn:knx:dpt.power", unit="W", value="0"),
+        _dp("ec", "dic:dpa.65531.52", "urn:knx:dpt.energy", unit="Wh", value="0"),
+    )
+
+    plan = plan_entities(functions)
+
+    assert [(spec["datapoint_id"], spec["role"]) for spec in plan[PLATFORM_SENSOR]] == [
+        ("ap", "power"),
+        ("ec", "measurement"),
+    ]
+    for platform in (
+        PLATFORM_BINARY_SENSOR,
+        PLATFORM_SELECT,
+        PLATFORM_NUMBER,
+        PLATFORM_SWITCH,
+        PLATFORM_LIGHT,
+        PLATFORM_CLIMATE,
+    ):
+        assert plan.get(platform) is None

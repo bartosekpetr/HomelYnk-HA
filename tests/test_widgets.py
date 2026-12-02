@@ -54,6 +54,15 @@ def test_urn_classification():
     )
     assert classify_function(_func(types=["urn:knx:fct.power"])) == "sensor"
     assert classify_function(_func(types=["urn:knx:fct.weather"])) == "sensor"
+    # An Energy-app equipment's second `@type` carries its *family*, and the
+    # controller-side wizard writes `custom` rather than the measured `grid`.
+    # A family is a free-ish string from a 27-value enum, so it is the same
+    # hostile-vocabulary case as `fct.schneider.device.<name>`: it must not
+    # pull the function away from `sensor`.
+    assert (
+        classify_function(_func(types=["urn:knx:fct.schneider.power.equipment.custom"]))
+        == "sensor"
+    )
 
 
 def test_datapoint_role_inference():
