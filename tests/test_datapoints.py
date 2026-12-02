@@ -11,6 +11,7 @@ import pytest
 
 from custom_components.wiser_for_knx.datapoints import (
     DPA_ROLES,
+    FCT_GAUGE_ROLES,
     ROLE_ALARM,
     ROLE_BATTERY_LEVEL,
     ROLE_BATTERY_LOW,
@@ -181,6 +182,9 @@ def _gauge_types(second=None):
         ("urn:knx:fct.schneider.power.powerSensor", ROLE_MEASUREMENT),
         ("urn:knx:fct.schneider.power.energyMeter", ROLE_MEASUREMENT),
         ("urn:knx:fct.schneider.weather.WindSpeedSensor", ROLE_MEASUREMENT),
+        ("urn:knx:fct.schneider.power.voltageSensor", ROLE_MEASUREMENT),
+        ("urn:knx:fct.schneider.power.currentSensor", ROLE_MEASUREMENT),
+        ("urn:knx:fct.schneider.power.frequencySensor", ROLE_MEASUREMENT),
     ],
 )
 def test_a_configured_gauge_is_typed_from_its_function_urn(fct, role):
@@ -202,6 +206,40 @@ def test_a_configured_gauge_is_typed_from_its_function_urn(fct, role):
 )
 def test_a_gauge_that_says_nothing_about_itself_stays_a_plain_value(fct):
     assert datapoint_role(_dp(*_GAUGE), _gauge_types(fct)) == ROLE_VALUE
+
+
+def test_every_gauge_device_the_wizard_writes_is_typed_here():
+    """The eight `gauge-device` values the controller-side wizard actually sets.
+
+    `bartosekpetr/wiser-knx-wizard` creates these tiles in bulk, and since its
+    SMA-350 (2026-12-01) the per-DPT settings it writes live in one measured
+    table, `engine/wizard/data/gauge_settings.json`: 19 DPTs, of which eleven
+    carry no `device` (they publish `fct.schneider.generic` and stay a plain
+    value by design) and eight carry one of the names below. Each composes the
+    function's second `@type` as `urn:knx:fct.schneider.<device>`, which is the
+    key `FCT_GAUGE_ROLES` matches whole.
+
+    Pinned here because that table is maintained outside this repo and a row
+    added to it would otherwise arrive as a silently untyped sensor - no unit,
+    no device class, no statistics - with nothing failing. The casing is part
+    of the assertion: the firmware's enum capitalises `BrightnessSensor` and
+    `WindSpeedSensor` but not `humiditySensor`, and a whole-URN key that
+    disagrees on one letter matches nothing.
+    """
+    written_by_the_wizard = (
+        "weather.humiditySensor",
+        "weather.BrightnessSensor",
+        "weather.WindSpeedSensor",
+        "power.powerSensor",
+        "power.energyMeter",
+        "power.voltageSensor",
+        "power.currentSensor",
+        "power.frequencySensor",
+    )
+    for device in written_by_the_wizard:
+        fct = f"urn:knx:fct.schneider.{device}"
+        assert fct in FCT_GAUGE_ROLES, device
+        assert datapoint_role(_dp(*_GAUGE), _gauge_types(fct)) != ROLE_VALUE, device
 
 
 def test_a_gauge_url_is_matched_whole_and_never_by_prefix():
