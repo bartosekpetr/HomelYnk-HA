@@ -168,10 +168,25 @@ Their datapoint types — `dpt.power`, `dpt.energy`, `dpt.duration`, `dpt.epoch`
 standard KNX DPTs, and none carries a subtype**. So `DPA_ROLES` holds **75 rows
 against 80 measured archetypes**, and the gap is intentional:
 
-- **Typed** (`.51` power; `.52`, `.54`, `.55` energy; `.58` duration): a parsed
-  number with long-term statistics and **no unit**. Wh and kWh, and seconds and
-  minutes, cannot be told apart — and the `fct.power` scaling rule below means a
-  unit read off the payload would not pin the scale anyway.
+- **Typed** (`.51` power; `.52`, `.54`, `.55` energy; `.58` duration). `.51` gets
+  watts, because the API publishes base units and labels them. `.55` and `.58`
+  are a parsed number with long-term statistics and **no unit**: Wh and kWh, and
+  seconds and minutes, cannot be told apart from the type.
+- ⬛ **`.52` and `.54` were in that no-unit group until 2026-12-03 and are not
+  any more.** The two *cumulative* meters are `ROLE_ENERGY`, typed from the
+  datapoint's own published `attributes.unit` (energy device class,
+  `TOTAL_INCREASING`, so they work as an Energy dashboard source) on the owner's
+  decision of 2026-12-02. The correction to the sentence above is the useful
+  part: a unit read off the payload *cannot* pin the **scale**, but it does not
+  need to — the controller converts into the base unit **and** publishes that
+  base unit, so the label always agrees with the number beside it, which is all
+  a Home Assistant unit has to do. What stays undetectable is whether the
+  installer's free text matched the object's real DPT; if it did not, value and
+  label are wrong *together*, and that is the accepted risk rather than a solved
+  problem. An unrecognised label falls back to the bare number, because an
+  energy device class with no unit is rejected by Home Assistant. `.55` stays
+  out of this even though it carries the same label, because it resets per
+  charging transaction and a total would read each new session as a rollover.
 - **Untyped on purpose**: `.53` (a status bool whose polarity was never driven on
   a bus — and its one measured sibling `dpt.deviceStatus` is *inverted*, so a
   connectivity class could report "Disconnected" on a healthy charger); `.56`
