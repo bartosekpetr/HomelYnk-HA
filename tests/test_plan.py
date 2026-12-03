@@ -556,6 +556,12 @@ def test_the_energy_equipment_the_wizard_writes_becomes_two_readings():
     `classify_function` away from `sensor`, the two bound slots keep the roles
     `DPA_ROLES` already measures for them, and the three unbound slots export
     nothing, so there is no leftover entity and no datapoint without a role.
+
+    The consumption slot's role is `energy` rather than `measurement` as of the
+    owner's 2026-12-02 decision to type a cumulative meter from its published
+    unit; what that role then does with the unit is `sensor.py`'s business and is
+    pinned in `tests/test_platform_entities.py`, not here. The plan's own answer
+    is unchanged either way: two read-only sensors and no composite.
     """
     functions = _func(
         "equipment",
@@ -571,7 +577,7 @@ def test_the_energy_equipment_the_wizard_writes_becomes_two_readings():
 
     assert [(spec["datapoint_id"], spec["role"]) for spec in plan[PLATFORM_SENSOR]] == [
         ("ap", "power"),
-        ("ec", "measurement"),
+        ("ec", "energy"),
     ]
     for platform in (
         PLATFORM_BINARY_SENSOR,

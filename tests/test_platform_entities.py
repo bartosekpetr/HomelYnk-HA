@@ -539,6 +539,77 @@ def test_a_gauge_with_an_ambiguous_unit_is_a_number_and_not_a_wrong_unit():
     assert entity.state_class is SensorStateClass.MEASUREMENT
 
 
+def test_a_meter_reading_is_typed_from_the_unit_the_controller_publishes():
+    """The owner's 2026-12-02 decision, on the shape the wizard's Energy half writes.
+
+    An `fct.power` equipment's `object-energy-consumption` slot is cumulative, so
+    a recognised label makes it a real energy sensor: a device class, the unit the
+    controller named, and TOTAL_INCREASING, which is what Home Assistant's Energy
+    dashboard requires of a source. The unit comes from the payload here and from
+    nowhere else in this file, because the Schneider energy DPTs carry no subtype
+    and the label is the only thing that names the quantity.
+    """
+    meter = _dp("ec", "dic:dpa.65531.52", "urn:knx:dpt.energy", unit="Wh", value="7000")
+    entity = _datapoint_entity(
+        WiserKnxDatapointSensor,
+        ["urn:knx:fct.power", "urn:knx:fct.schneider.power.equipment.custom"],
+        meter,
+        role="energy",
+    )
+    assert entity.native_value == 7000.0
+    assert entity.native_unit_of_measurement == "Wh"
+    assert entity.device_class is SensorDeviceClass.ENERGY
+    assert entity.state_class is SensorStateClass.TOTAL_INCREASING
+
+
+def test_a_meter_reading_with_no_usable_label_stays_a_bare_number():
+    """The fallback has to be the old behaviour, not a half-typed sensor.
+
+    A label this repo cannot name - or no label at all, which is what `api.py`
+    reports when `attributes.unit` is absent - must leave the reading exactly
+    what it was before the typing existed: parsed, with long-term statistics, no
+    unit and no device class. An energy device class with no unit would be
+    rejected by Home Assistant, which is the failure this guards.
+    """
+    for unit in ("", "kvarh", "mWh"):
+        meter = _dp(
+            "ec", "dic:dpa.65531.52", "urn:knx:dpt.energy", unit=unit, value="7000"
+        )
+        entity = _datapoint_entity(
+            WiserKnxDatapointSensor,
+            ["urn:knx:fct.power"],
+            meter,
+            role="energy",
+        )
+        assert entity.native_value == 7000.0, unit
+        assert entity.native_unit_of_measurement is None, unit
+        assert entity.device_class is None, unit
+        assert entity.state_class is SensorStateClass.MEASUREMENT, unit
+
+
+def test_last_consumed_is_not_a_total_however_it_is_labelled():
+    """`.55` resets when the next charging transaction starts.
+
+    It is energy and it carries the same `Wh` label as the meter slots, so the
+    discriminator is the archetype rather than the unit: a TOTAL_INCREASING
+    sensor would read every new transaction as a meter rollover and invent the
+    whole previous total as fresh consumption.
+    """
+    last = _dp(
+        "last", "dic:dpa.65531.55", "urn:knx:dpt.energy", unit="Wh", value="1500"
+    )
+    entity = _datapoint_entity(
+        WiserKnxDatapointSensor,
+        ["urn:knx:fct.powerCharger"],
+        last,
+        role="measurement",
+    )
+    assert entity.native_value == 1500.0
+    assert entity.native_unit_of_measurement is None
+    assert entity.device_class is None
+    assert entity.state_class is SensorStateClass.MEASUREMENT
+
+
 def test_an_unconfigured_gauge_reports_the_published_string():
     """The documented safe default, and what a temperature gauge still gets."""
     gauge = _dp("g", "dic:dpa.417.65", "urn:knx:dpt.generic", value="21.8")

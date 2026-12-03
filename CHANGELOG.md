@@ -4,6 +4,38 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- **An energy meter's running total can now be used in the Energy dashboard.**
+  0.10.0 reported it as a bare number on purpose, because the controller's energy
+  datapoints carry no type information that pins watt-hours against
+  kilowatt-hours, and a unit that is wrong by a thousand is worse than no unit.
+  A measurement has since settled it the other way round: the controller treats
+  the `units` text on the group object as a *scale* rather than a name — it
+  converts the value to the base unit and publishes `Wh` whichever text was used
+  — so the number and the published label always agree with each other, and the
+  label is therefore safe to report.
+
+  So an Energy equipment's or `se-energy` tile's consumption and production
+  totals now get an energy device class, the unit the controller published and a
+  *total* state class, which is what Home Assistant requires of an Energy
+  dashboard source. Active power is unchanged, and so is every other reading.
+
+  ⚠️ **What this cannot check is whether that `units` text was right.** If an
+  object that really carries kilowatt-hours is labelled `Wh`, its reading is a
+  thousand times out and nothing in the data changes to say so. If a meter reads
+  a thousand times high or low, the text on the KNX object is the thing to
+  correct; nothing here rescales a value, and no correction for this will be
+  added, because there is no field to key one on. A label that cannot be
+  recognised is still left as a plain number with long-term statistics.
+
+  A charger's **"last consumed"** is deliberately left alone: it is the energy of
+  the most recent charging session and falls back to zero when the next one
+  starts, so recording it as a meter total would read every new session as a
+  rollover and invent the whole previous total as fresh consumption. A Gauge tile
+  set to *Energy meter* is also unchanged, because a gauge publishes no unit at
+  all and so there is nothing to read the quantity from.
+
 ## 0.10.0 - 2026-12-01
 
 Everything that had accumulated since 0.9.2, promoted to a stable release. The

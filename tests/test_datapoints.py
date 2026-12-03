@@ -11,6 +11,7 @@ import pytest
 
 from custom_components.wiser_for_knx.datapoints import (
     DPA_ROLES,
+    ENERGY_UNITS,
     FCT_GAUGE_ROLES,
     ROLE_ALARM,
     ROLE_BATTERY_LEVEL,
@@ -18,6 +19,7 @@ from custom_components.wiser_for_knx.datapoints import (
     ROLE_BRIGHTNESS,
     ROLE_CO2,
     ROLE_DEVICE_STATUS,
+    ROLE_ENERGY,
     ROLE_HEATING_DEMAND,
     ROLE_HUMIDITY,
     ROLE_HVAC_MODE,
@@ -37,6 +39,7 @@ from custom_components.wiser_for_knx.datapoints import (
     ROLE_VALUE,
     binary_state,
     datapoint_role,
+    energy_unit,
     enum_member_for_bit,
     is_binary,
     temperature_in,
@@ -75,8 +78,11 @@ def _dp(dpa, dpt, **kwargs):
         ("dic:dpa.1010.54", "urn:knx:dpt.sceneControl", ROLE_SCENE),
         # se-charger / se-energy, measured 2026-11-22
         ("dic:dpa.65531.51", "urn:knx:dpt.power", ROLE_POWER),
-        ("dic:dpa.65531.52", "urn:knx:dpt.energy", ROLE_MEASUREMENT),
-        ("dic:dpa.65531.54", "urn:knx:dpt.energy", ROLE_MEASUREMENT),
+        # The two cumulative meter readings are typed from their published unit
+        # (owner's decision, 2026-12-02); "last consumed" resets per charging
+        # transaction, so it stays a plain number whatever its label says.
+        ("dic:dpa.65531.52", "urn:knx:dpt.energy", ROLE_ENERGY),
+        ("dic:dpa.65531.54", "urn:knx:dpt.energy", ROLE_ENERGY),
         ("dic:dpa.65531.55", "urn:knx:dpt.energy", ROLE_MEASUREMENT),
         ("dic:dpa.65531.58", "urn:knx:dpt.duration", ROLE_MEASUREMENT),
     ],
@@ -127,6 +133,59 @@ def test_a_charger_status_bool_keeps_its_datapoint_type_answer():
     be promoted to a connectivity role on the strength of the slot's name.
     """
     assert datapoint_role(_dp("dic:dpa.65531.53", "urn:knx:dpt.bool")) == ROLE_ALARM
+
+
+@pytest.mark.parametrize(
+    ("published", "expected"),
+    [
+        # The one this firmware actually publishes: it derives the scale from the
+        # group object's free-text `units` and reports the base unit either way.
+        ("Wh", "Wh"),
+        # Never measured from this firmware, accepted so a controller that does
+        # scale its label is typed rather than silently left bare.
+        ("kWh", "kWh"),
+        ("MWh", "MWh"),
+        (" Wh ", "Wh"),  # the label is trusted, not its surrounding whitespace
+        # 🪤 Case is the whole discriminator between milli and mega, so a label
+        # that differs only in case must NOT be accepted as its neighbour.
+        ("mWh", None),
+        ("wh", None),
+        ("KWH", None),
+        ("mwh", None),
+        # Energy-adjacent labels that are not an energy unit we can name
+        ("varh", None),
+        ("kvarh", None),
+        ("J", None),
+        ("W", None),
+        # No label at all: what `api.py` reports when `attributes.unit` is absent
+        ("", None),
+        ("   ", None),
+        (None, None),
+        (7, None),
+    ],
+)
+def test_only_a_named_energy_unit_is_accepted(published, expected):
+    """`energy_unit` answers from the controller's own label, or not at all.
+
+    This is the one place a unit comes from the payload instead of from a role,
+    so the whole safety of it is that an unrecognised label answers `None` and
+    leaves the reading the bare number it already was - never a neighbouring
+    unit that would be wrong by three or nine orders of magnitude.
+    """
+    assert energy_unit(published) == expected
+
+
+def test_the_energy_unit_table_names_only_units_home_assistant_has():
+    """Every value must be a real `homeassistant.const.UnitOfEnergy` member.
+
+    The table is plain strings so this module stays free of Home Assistant
+    imports, which means nothing else checks the spelling. A unit Home Assistant
+    does not know is rejected at the entity, so a typo here would show up as a
+    broken sensor rather than as a wrong number - still worth catching here.
+    """
+    assert set(ENERGY_UNITS.values()) == {"Wh", "kWh", "MWh"}
+    # And the mapping is identity: this helper names a unit, it never converts.
+    assert all(key == value for key, value in ENERGY_UNITS.items())
 
 
 def test_the_archetype_beats_the_datapoint_type():

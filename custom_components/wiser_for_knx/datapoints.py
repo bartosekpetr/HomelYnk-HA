@@ -92,6 +92,10 @@ ROLE_VALUE = "value"
 # down. Reported as a parsed number with no unit, which is what keeps a reading
 # out of the wrong unit; see FCT_GAUGE_ROLES.
 ROLE_MEASUREMENT = "measurement"
+# A cumulative energy meter reading. Unlike every other role, its unit is taken
+# from the datapoint's own published `unit` rather than from this module - see
+# `energy_unit` for why that is sound here and nowhere else.
+ROLE_ENERGY = "energy"
 ROLE_TRIGGER = "trigger"
 
 # Archetype -> role. Every row was measured; the comment is the Touch slot it came from.
@@ -178,12 +182,19 @@ DPA_ROLES: dict[str, str] = {
     #
     # Their DPTs - `dpt.power`, `dpt.energy`, `dpt.duration`, `dpt.epoch`,
     # `dpt.chargerState`, `dpt.chargerCommand` - are Schneider extensions, not
-    # standard KNX DPTs, and none of them carries a subtype. So a quantity here
-    # gets a number and statistics but NO unit: Wh and kWh (and s and min)
-    # cannot be told apart, exactly as for the untyped gauge quantities below.
+    # standard KNX DPTs, and none of them carries a subtype. So no unit here may
+    # be derived from the *type*: Wh and kWh (and s and min) cannot be told
+    # apart that way, exactly as for the untyped gauge quantities below.
+    #
+    # The two cumulative meter readings are the exception, and they take their
+    # unit from the datapoint's own published `unit` instead - see `energy_unit`.
     "dic:dpa.65531.51": ROLE_POWER,  # object-active-power (both widgets)
-    "dic:dpa.65531.52": ROLE_MEASUREMENT,  # object-energy-consumption (both)
-    "dic:dpa.65531.54": ROLE_MEASUREMENT,  # object-energy-production
+    "dic:dpa.65531.52": ROLE_ENERGY,  # object-energy-consumption (both)
+    "dic:dpa.65531.54": ROLE_ENERGY,  # object-energy-production
+    # Not ROLE_ENERGY: "last consumed" is the energy of the *last charging
+    # transaction*, which falls back to zero when the next one starts, so a
+    # TOTAL_INCREASING meter is the wrong shape for it however well its unit is
+    # labelled. A number with statistics is still right.
     "dic:dpa.65531.55": ROLE_MEASUREMENT,  # object-last-consumed
     "dic:dpa.65531.58": ROLE_MEASUREMENT,  # object-transaction-time
     # Five archetypes in this block are deliberately left out, because the
@@ -299,6 +310,13 @@ FCT_GAUGE_ROLES: dict[str, str] = {
     # Named quantity, ambiguous unit: a number, never a guessed unit
     "urn:knx:fct.schneider.weather.WindSpeedSensor": ROLE_MEASUREMENT,  # m/s | km/h
     "urn:knx:fct.schneider.power.powerSensor": ROLE_MEASUREMENT,  # W | kW
+    # Deliberately NOT ROLE_ENERGY, even though the `fct.power` meter slots are.
+    # That role types itself from the datapoint's published `unit`, and a gauge
+    # publishes `dpt.generic` with an **empty** unit however its Device setting
+    # reads - so there would be nothing to type from, and the answer would be the
+    # untyped number this already gives. The 2026-12-02 decision to type an energy
+    # reading was asked and answered about the Energy equipment's cumulative
+    # slots; typing a gauge is a separate question nobody has measured a unit for.
     "urn:knx:fct.schneider.power.energyMeter": ROLE_MEASUREMENT,  # Wh | kWh
     "urn:knx:fct.schneider.power.voltageSensor": ROLE_MEASUREMENT,  # V | mV
     "urn:knx:fct.schneider.power.currentSensor": ROLE_MEASUREMENT,  # A | mA
@@ -306,6 +324,44 @@ FCT_GAUGE_ROLES: dict[str, str] = {
 }
 
 _FCT_GAUGE_ROLES = {urn.casefold(): role for urn, role in FCT_GAUGE_ROLES.items()}
+
+# The published `unit` strings a cumulative energy reading may be labelled with,
+# and the Home Assistant unit each one is. Values are plain strings on purpose:
+# they are exactly `UnitOfEnergy.WATT_HOUR` and friends, and spelling them out
+# keeps this module free of Home Assistant imports.
+#
+# Why reading the published unit is sound *here* when §"fct.power" forbids
+# deriving one from the DPT: measured on 2026-11-28 by changing nothing but a
+# group object's free-text `units` field, the published value moved `7000` -> `7`
+# while `attributes.unit` stayed `Wh` throughout. The controller derives an
+# exponent from that free text and publishes the **base** unit, so the number and
+# the label always agree with each other: the same object holding raw 7 publishes
+# `7000`/`Wh` when the text says `kWh` and `7`/`Wh` when it says `Wh`. The label
+# is therefore sound to type from, and that reading is corroborated rather than
+# only ours - the controller-side wizard's own architecture revision of
+# 2026-12-03 records the same A/B as a direction asymmetry ("the `units` string is
+# the scale factor, and `attributes.unit` reads the same in both directions").
+#
+# What still cannot be detected from here is whether the installer's free text
+# matched the object's real DPT. If it did not, the value and the label are wrong
+# *together* and nothing in the payload moves, so no 1000x correction may ever be
+# added for it - the owner accepted exactly that risk when they asked for this
+# typing (2026-12-02), on an installation whose metering group addresses are all
+# stored main-type-only.
+#
+# 🪤 Keys are matched **case-sensitively**, and that is load-bearing: `mWh` and
+# `MWh` differ by nine orders of magnitude and by one letter's case. An unknown
+# label answers None, which leaves the reading the bare number with statistics
+# that it was before - never a unit that might be wrong.
+ENERGY_UNITS: dict[str, str] = {
+    "Wh": "Wh",  # the measured one: the base unit this firmware publishes
+    # Neither of these has ever been seen from this firmware, which normalises to
+    # the base unit above. They are here so that a controller that does publish a
+    # scaled label is typed correctly rather than silently untyped; they are not a
+    # claim that it happens.
+    "kWh": "kWh",
+    "MWh": "MWh",
+}
 
 # Roles whose datapoint is a diagnostic, not part of the user-facing control
 DIAGNOSTIC_ROLES = frozenset(
@@ -492,6 +548,22 @@ def to_float(value: Any) -> float | None:
         return float(str(value))
     except (TypeError, ValueError):
         return None
+
+
+def energy_unit(unit: Any) -> str | None:
+    """Return the Home Assistant energy unit a published `unit` names, or None.
+
+    This is the one place a unit is taken from the controller's own label instead
+    of from a role, because for an energy meter the label is the only thing that
+    pins the quantity and it was measured to be correct (see `ENERGY_UNITS`).
+
+    None is a full answer and the safe one: an unlabelled or unrecognised reading
+    stays a parsed number with long-term statistics and no unit, which is what it
+    was before. Nothing here guesses, and nothing here rescales.
+    """
+    if not isinstance(unit, str):
+        return None
+    return ENERGY_UNITS.get(unit.strip())
 
 
 def temperature_in(

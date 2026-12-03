@@ -61,6 +61,7 @@ from .datapoints import (
     ROLE_CO2,
     ROLE_DIRECTION,
     ROLE_DOOR_STATE,
+    ROLE_ENERGY,
     ROLE_FAN_PERCENT,
     ROLE_FORMALDEHYDE,
     ROLE_HEAT_COOL,
@@ -85,6 +86,7 @@ from .datapoints import (
     ROLE_TVOC,
     ROLE_TVOC_INDEX,
     ROLE_WIND_SPEED,
+    energy_unit,
     temperature_in,
     to_float,
 )
@@ -180,6 +182,9 @@ _NUMERIC_ROLES: dict[str, tuple[SensorDeviceClass | None, str | None]] = {
     # which. A number with statistics and no unit, never a unit that is wrong by
     # a factor of 1000. See `datapoints.FCT_GAUGE_ROLES`.
     ROLE_MEASUREMENT: (None, None),
+    # ROLE_ENERGY is deliberately absent: it is the one role whose unit comes
+    # from the datapoint's own published label rather than from this table, so it
+    # cannot be a constant pair. `_numeric` builds its answer per reading.
 }
 
 # Roles whose value is one of a published set of names
@@ -203,6 +208,18 @@ class WiserKnxDatapointSensor(WiserKnxDatapointEntity, SensorEntity):
 
     @property
     def _numeric(self) -> tuple[SensorDeviceClass | None, str | None] | None:
+        """Return this reading's (device class, unit), or None if it is not a number.
+
+        An energy meter is the one role answered from the datapoint rather than
+        from the table: its unit is the controller's own published label, which
+        is the only thing that pins the quantity. An unrecognised label gives
+        `(None, None)` - a bare number with statistics, i.e. what every reading
+        in this block was before - rather than an energy class with a unit Home
+        Assistant would reject.
+        """
+        if self.role == ROLE_ENERGY:
+            unit = energy_unit(self.datapoint.get("unit"))
+            return (SensorDeviceClass.ENERGY, unit) if unit else (None, None)
         return _NUMERIC_ROLES.get(self.role or "")
 
     @property
@@ -219,17 +236,30 @@ class WiserKnxDatapointSensor(WiserKnxDatapointEntity, SensorEntity):
     def native_unit_of_measurement(self) -> str | None:
         """Return the unit for this datapoint's role.
 
-        The controller's own unit string is not used: it reports `C` for degrees
-        and a Greek mu for micrograms, neither of which Home Assistant accepts,
-        and it leaves `dpt.valueLux` with no unit at all.
+        The controller's own unit string is not used for these: it reports `C`
+        for degrees and a Greek mu for micrograms, neither of which Home
+        Assistant accepts, and it leaves `dpt.valueLux` with no unit at all. The
+        one exception is ROLE_ENERGY, where the published label is the only thing
+        that names the quantity - see `_numeric` and `datapoints.energy_unit`.
         """
         numeric = self._numeric
         return numeric[1] if numeric else None
 
     @property
     def state_class(self) -> SensorStateClass | None:
-        """Return MEASUREMENT for the numeric roles, nothing for the rest."""
-        return SensorStateClass.MEASUREMENT if self._numeric else None
+        """Return MEASUREMENT for the numeric roles, nothing for the rest.
+
+        A recognised energy meter gets TOTAL_INCREASING instead, which is what
+        lets it be used as a source in Home Assistant's Energy dashboard. The
+        reading is cumulative and a drop is a meter reset, which is exactly what
+        that state class is for.
+        """
+        numeric = self._numeric
+        if not numeric:
+            return None
+        if self.role == ROLE_ENERGY and numeric[0]:
+            return SensorStateClass.TOTAL_INCREASING
+        return SensorStateClass.MEASUREMENT
 
     @property
     def options(self) -> list[str] | None:
