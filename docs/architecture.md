@@ -1,19 +1,43 @@
 # Architecture
 
-Diagram current as of `d3d346f` — 2026-12-03. Kept current by the diagram-upkeep routine
-(SMA-250, SMA-339, SMA-303, SMA-361, SMA-396). Range checked: `9de4822..d3d346f`. **One component
-was added and no component moved**: `scripts/mirror_backlog.py` (`753158f`), the agent-side half of
-the mirror leg. Everything else in that range is `AGENTS.md` and test pins — but four of those
-readings land on rows this page is answerable for, and one is a drawing bug of this page's own.
-Amended: the provenance paragraph, the release-candidate box in [§1](#1-master-diagram--ascii),
-one row in [§3](#3-components-and-responsibilities), one added row in
-[§5](#5-per-component-in--out), one row in [§6](#6-change-exposure), two amended and two added rows
-in [§7](#7-failure-attribution), three amended and two added rows plus one *Never probed* bullet in
-[§8](#8-confidence), and the validation line and one added lesson in
-[§9](#9-keeping-this-page-honest). Everything else is byte-stable. Mermaid re-parsed by running the
-parser: 2 blocks, 0 failures.
+Diagram current as of `ea2fa56` — 2026-12-04. Kept current by the diagram-upkeep routine
+(SMA-250, SMA-339, SMA-303, SMA-361, SMA-396, SMA-419). Range checked: `d3d346f..ea2fa56`. **No
+component was added and none moved** — one existing decision changed direction: `55fc826` made a
+cumulative energy meter take its unit from the controller instead of from a role. Its own follow-up
+commit `ea2fa56` had already corrected six claims about it here, in five places; what that commit
+did not reach, and this revision does, is both master diagrams, the row that promised the opposite,
+and [§8](#8-confidence), which had no evidence stated for the new decision at all. Amended: the
+provenance paragraph, the `datapoints.py` box in [§1](#1-master-diagram--ascii) and the matching
+node in [§2](#2-master-diagram--mermaid) plus the write/read note in both, one added edge row
+(**52b**), one row in [§3](#3-components-and-responsibilities), one edge label in
+[§4](#4-the-load-bearing-data-path) plus a clause in its item 12, two rows in
+[§5](#5-per-component-in--out), one added *Has no rollback* bullet in
+[§6](#6-change-exposure), one row in [§7](#7-failure-attribution), one
+added and one amended row plus one *Never probed* bullet in [§8](#8-confidence), and the validation
+line and one added lesson in [§9](#9-keeping-this-page-honest). Everything else is byte-stable.
+Mermaid re-parsed by running the parser: 2 blocks, 0 failures.
 
-🟢 **This is the first revision in a while whose load-bearing item is a confirmation rather than a
+🆕 **For the first time, a unit crosses the boundary into Home Assistant's own semantics — and the
+page's own rule was that it never would.** Until 2026-12-03 `sensor.py` refused the controller's
+`unit` string outright, because it reports `C` for degrees, a Greek mu for micrograms and nothing
+at all for lux; every unit on this page came from a role in `datapoints.py`. `55fc826` makes one
+exception on the owner's explicit decision: the two cumulative meter slots of an Energy equipment
+(`dic:dpa.65531.52`/`.54`) are typed from their **published label** — energy device class, that
+unit, `TOTAL_INCREASING` — which is what Home Assistant requires of an Energy dashboard source.
+🪜 **The distinction that makes it sound is between a label and a scale, and it is the sharpest
+thing in this revision.** Edge 52a says the *scale* of a `fct.power` value is set by free text no
+API field reveals, and that remains true and still forbids both deriving a unit from the DPT and
+ever adding a 1000× correction. But the controller converts into the **base** unit *and publishes
+that base unit beside the converted number*, so the label always agrees with the value next to it —
+which is all a Home Assistant unit has to do. What stays undetectable is whether the installer's
+free text matched the object's real DPT; if it did not, number and label are wrong **together** and
+nothing in the payload moves. The owner accepted exactly that risk in terms. 🪤 Two consequences
+this revision draws that neither commit did: the typed path has **never run against hardware** (the
+`Wh` it expects rests on one A/B, `kWh`/`MWh` have never matched anything, and no Energy
+equipment's unit has been read anywhere), and a `TOTAL_INCREASING` sensor puts the first item on
+this page whose mistakes are **not rollable back out of Home Assistant's own database**.
+
+🟢 **The previous revision's load-bearing item was a confirmation rather than a
 correction, and it is worth as much as one: the boundary this page has drawn since v0.8.0 was acted
 on, and it held exactly.** [§7](#7-failure-attribution) has said since 2026-11-29 that "Home
 Assistant shows no sockets" was a question about the Touch configuration and not about this repo —
@@ -142,7 +166,8 @@ and no unit"; that holds for three of the five as of 2026-12-03. The two cumulat
 `.54`) are typed from the datapoint's own published `attributes.unit` on the owner's decision,
 because the controller publishes the **base** unit alongside the converted value, so the number
 and the label always agree with each other even when the free text was a guess. Deriving a unit
-from the **DPT** is still forbidden and so is the correction. Drawn as edge 52a and into item 10.
+from the **DPT** is still forbidden and so is the correction. Drawn as edge 52a, the typing of the
+two meters as edge 52b, and both into item 10.
 
 The revision before this one (`92bb288`, range `c153626..92bb288`) had a load-bearing correction
 of its own, and it is still the shape of the push path. **It was not a new component — it was two
@@ -332,7 +357,12 @@ appearing with no restart, and the 2026-12-02 candidate run's own notice — wer
 Wiser agent on **2026-12-02** on the owner's instruction and are cited here from `AGENTS.md` §6
 (`9da35f5`, `70d5d07`, `c218940`, `d3d346f`). The decision-chain results beside them were produced
 **by running this repository's own pure modules over that recorded export**, which is a read of code
-against data and not a measurement of anything live.
+against data and not a measurement of anything live. The rows added on **2026-12-04** made no call
+of any kind: edge 52b and its [§8](#8-confidence) row are a plain read of `datapoints.py` and
+`sensor.py` as changed by `55fc826`, of the tests pinning them, and of the two commit messages
+that record the owner's answer and the upstream corroboration — the A/B behind it was measured by
+the Wiser agent on 2026-11-28 and is cited, never re-run, and no Energy equipment's published unit
+has been read by anybody.
 **No revision of this page has touched a controller or a Home Assistant** — this document is
 assembled from code, config, the public release list and other people's dated measurements, and
 that is the whole basis of [§8](#8-confidence).
@@ -449,8 +479,10 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
  |              | classify    dpa -> role =  |                        |                |
  |              | (fct URN)   the SLOT. 75 of|                        |                |
  |              |             80 measured, 5 |                        |                |
- |              |             refused; energy|                        |                |
- |              |             gets NO unit   |                        |                |
+ |              |             refused. Energy|                        |                |
+ |              |             meter unit from|                        |                |
+ |              |             the LABEL, not |                        |                |
+ |              |             here; else none|                        |                |
  |              |                   +--------+--+--------+------+     |                |
  |              |                   v           v        v      v     |                |
  |              |        light switch cover climate lock  sensor binary_sensor         |
@@ -570,6 +602,8 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
  |   ^ and a fct.power value is SCALED BY THE OBJECT'S free-text `units`, then         |
  |     published in the BASE unit. NOTHING in the payload moves when that text         |
  |     does, so the scale is unknowable from here (52a). Never add a 1000x fix.        |
+ |     The base unit IS published, though, and a cumulative meter is typed from        |
+ |     that label - the one unit sensor.py takes from the controller (52b).            |
  +=====================================================================================+
 ```
 
@@ -635,6 +669,7 @@ controller answering honestly. [§7](#7-failure-attribution) is the table for th
 | 51 | datapoint write | CONTROL group object → KNX bus → actuator | write direction |
 | 52 | STATUS group object | datapoint value | read direction; may never follow 51 |
 | 52a | the group object's free-text `units` field | the **scale** of a `fct.power` datapoint's published value | 🔴 **a transform with no discriminator anywhere in the payload, and the only one on this page that cannot be detected from Home Assistant at all.** The controller derives an exponent from that text (`w`, `kw`, `kwh`, `mwh`, …) and publishes the **base** unit, so a DPT 13.013 object labelled `kWh` publishes a raw `7` as `7000` with `attributes.unit` reading `Wh`. Measured by changing nothing but that text on one object: the value moved `7000` → `7` while the unit, the datapoint id and the `@type` all stood still. Two negatives follow and both are rules: **never derive an energy unit from the DPT** (13.013 is natively kWh and is published as Wh), and **never add a 1000× correction** — there is nothing to key one on. It is why **three** of the five `dpa.65531.*` quantity roles carry statistics and no unit — the other two, the cumulative meters `.52`/`.54`, are typed from the published `attributes.unit` as of 2026-12-03, because the base unit is published *beside* the converted value and so agrees with it; the forbidden thing is deriving a unit from the DPT, which this edge is about |
+| 52b | a datapoint's published `attributes.unit` | the Home Assistant **unit** of a cumulative energy meter (`dic:dpa.65531.52`/`.54`) | 🆕 **read direction, and the only unit in `sensor.py` that comes from the controller rather than from a role.** New on 2026-12-03 (`55fc826`), on the owner's explicit decision. `datapoints.energy_unit` matches the label against `ENERGY_UNITS` (`Wh`, `kWh`, `MWh`) **case-sensitively** — `mWh` and `MWh` differ by nine orders of magnitude and one letter's case — and answers `None` for anything else, which leaves the reading the bare number with statistics it was before, because Home Assistant rejects an energy device class with no unit. 🪜 Why this is sound while 52a forbids deriving a unit from the **DPT**: 52a is about the *scale*, which no field reveals; this is about the *label*, which the controller publishes **beside** the already-converted value, so number and label always agree with each other. What they cannot tell you is whether the installer's free text matched the object's real DPT — if it did not, both are wrong together, and that residual risk is the one the owner accepted. 🪤 `.55` last-consumed carries the same `Wh` label and is deliberately **not** on this edge: it resets per charging transaction, so a total would read every new session as a meter rollover. The discriminator is the archetype, never the label |
 | 53 | `push.WiserKnxPushManager` | `POST {api_base}/subscribe` | write; registers the callback URL, a fresh per-entry secret and every exported datapoint id. Re-asserted on startup, when the exported set grows, after delivery stops, and on a slow beat. **The subscription table is a counted resource with a ceiling** — a full one answers `503` with `"There is too many subscriptions. Free some to unblock"` in its body, which is the only reason this edge has ever failed in the field. 🪤 Its `200` is **not** the subscription object the spec describes: the body is a list of *datapoint* rows and the id of the thing just created exists only in `data[n].relationships.datapointSubscription.links.related`. `data[0].id` is a **datapoint** id |
 | 53a | `push` | `GET {api_base}/subscriptions` | read; **orphan reconciliation only** — a record whose callback *path* is this entry's is deleted before a new one is made, and a record whose url cannot be read is left alone rather than deleted on a guess. 🪤 This firmware reports that url in **`attributes`**; its `meta` carries only `{"type": "subscribe.datapoint"}`. Reading `meta.url` — the shape the spec and this page's own earlier text described — matched nothing, so for as long as push has existed this edge was a **silent no-op** |
 | 53b | `push` | `DELETE {api_base}/subscriptions/{id}` | write; on unload, on reload and before every re-assert. **404 counts as success on purpose** ("a record that is already absent is the state the caller wanted"), which is what made the two misreads above invisible: given a datapoint's id this edge answered 404 and reported a clean teardown, every time. A record left behind makes the controller POST at a dead listener for ever **and consumes one of the finite slots in edge 53** — measured at 25 records on one installation, each delivering all 44 datapoints under its own secret, so 24 of every 25 frames could not verify. ✅ **Both reads are now verified against the firmware that broke them**, in the field rather than by a code review: on v0.9.2 the pre-subscribe reconcile found and deleted the whole leaked pile with no hand deletion, and `GET /subscriptions` answered **exactly 1 record** an hour and a half later across the update's own restart — where the unfixed build took the count 1 → 2 on a single config-entry reload |
@@ -692,7 +727,7 @@ flowchart TB
       TLSM["tls.py<br/>fingerprint pin, fetch, format"]
       IDM["identity.py<br/>MAC / serial, v1 id migration,<br/>device_is_removable: refuses an EMPTY<br/>export and the controller device"]
       WID["widgets.py<br/>function URN to category"]
-      DPM["datapoints.py<br/>dic:dpa archetype to widget-slot role<br/>75 mapped, 5 refused, 80 measured<br/>plus the fct.se8000 F to C fix.<br/>An energy quantity gets statistics and<br/>NO UNIT: the scale is a free-text field"]
+      DPM["datapoints.py<br/>dic:dpa archetype to widget-slot role<br/>75 mapped, 5 refused, 80 measured<br/>plus the fct.se8000 F to C fix.<br/>A power or charger quantity gets statistics<br/>and NO UNIT: the scale is a free-text field.<br/>The 2 cumulative energy meters take their<br/>unit from the published LABEL, not here (52b)"]
       PLAN["plan.py<br/>composite viability plus<br/>the platform of every leftover datapoint"]
       HLT["health.py<br/>deviceInfo plus SystemStatus parsing"]
       BU["backup_utils.py<br/>password rule, filenames, prune,<br/>ZIP parse and entry count"]
@@ -832,7 +867,7 @@ flowchart TB
   TOUCH --> EXPORT
   EXPORT -->|"functions first, datapoints 15 s plus later"| TP
   TP -->|"write lands on"| GOC
-  GOC -.->|"its free-text units field sets the SCALE<br/>of what fct.power publishes, and NOTHING<br/>in the payload moves when it does (52a)"| TP
+  GOC -.->|"its free-text units field sets the SCALE<br/>of what fct.power publishes, and NOTHING<br/>in the payload moves when it does (52a).<br/>The BASE unit is published though, and a<br/>cumulative meter is typed from it (52b)"| TP
   GOC --> BUS
   BUS --> GOS
   GOS -->|"read comes from"| TP
@@ -865,7 +900,7 @@ flowchart TB
 | `lock.py` | lock/unlock, and the fact that `ajar` is neither | — | smart locks become a select and a sensor |
 | `binary_sensor.py` | the role → device-class map, the alarm/contact classes that can only come from the function, and the published-token → on/off mapping | which datapoints are binary (that is `datapoints.py`) | alarms and contacts become string sensors |
 | `select.py` / `number.py` | the generic fallbacks for a writable enum and a writable number, so no exported control is invisible | role semantics | anything not modelled by a richer platform becomes read-only |
-| `sensor.py` | a sensor per readable datapoint (units and device classes from the role, never from the controller's own unit string), the seven controller-health sensors, the **Last backup** sensor, and the exported function/datapoint counts | fetching anything | every reading the controller publishes becomes invisible, and so does the controller's own state |
+| `sensor.py` | a sensor per readable datapoint (units and device classes from the role — the controller's own unit string is refused, because it reports `C` for degrees, a Greek mu for micrograms and nothing at all for lux), the seven controller-health sensors, the **Last backup** sensor, and the exported function/datapoint counts. 🆕 **One role breaks that rule as of 2026-12-03 and it is the only one**: `ROLE_ENERGY` takes its unit from the datapoint's published label (edge 52b) and is answered per reading rather than from `_NUMERIC_ROLES`, which is also why it is the only role here with `TOTAL_INCREASING` and therefore the only one Home Assistant's Energy dashboard will accept as a source | fetching anything | every reading the controller publishes becomes invisible, and so does the controller's own state |
 | `button.py` | **Create backup** and **Rescan devices** (both `EntityCategory.CONFIG`), plus one button per KNX scene number | scheduling | manual backup still available via the service; rescan and scene recall have no replacement |
 | `push.py` | the push subscription's whole life: the webhook Home Assistant answers on, the per-entry signing secret, verifying every frame, re-asserting the subscription, and switching the poll between its backstop and `scan_interval`. **It is therefore the only component here that can exhaust a controller resource**, and the only one whose correctness depends on *deleting* something on the far side | deciding *state* (that is the coordinator) and decoding a value (that is `datapoints.py`); reading the response shapes that identify a subscription (that is `push_utils.py`, and both of those reads were wrong until `ba9414e`) | the integration polls every `scan_interval` and nothing else, which is exactly v0.8.0's behaviour — **and any records it has already leaked stay on the controller**, since nothing there prunes them and no other component can see them |
 | `push_utils.py` | the pure parts of that: the `X-Callback-Signature` construction, the frame decode, the subscribe body, the secret, orphan matching, **the two response reads that identify a subscription** (its id, out of a relationship link; a listed record's url, out of `attributes`), and `safe_error_detail`, which turns a refusal body into one line fit for an entity attribute and drops anything host-shaped. 🪤 This file is pure, HA-free and fully unit-tested, and it is where both subscription-leak defects lived — a reminder that the test suite can only be as right as the fixture, and these fixtures were written from prose | anything needing Home Assistant | — |
@@ -962,7 +997,7 @@ flowchart TB
   DPE --> E
   E -->|"GATE 6: the plan is recomputed on every<br/>successful poll and new entities are added.<br/>Nothing is ever removed, because a<br/>missing datapoint means a failed read"| REG["entity registry"]
 
-  E -->|"TRANSFORM: percent to 0-255 for brightness,<br/>100 minus position for a cover,<br/>F to C for fct.se8000"| HAST["HA state - read path"]
+  E -->|"TRANSFORM: percent to 0-255 for brightness,<br/>100 minus position for a cover,<br/>F to C for fct.se8000.<br/>And the one UNIT read off the payload:<br/>a cumulative energy meter, case-sensitively,<br/>else a bare number (52b)"| HAST["HA state - read path"]
   E -->|"TRANSFORM: the same, inverted - except<br/>brightness FLOORS AT 1 percent,<br/>so the write is not the read's inverse"| WR["write value"]
 
   WR -->|"GATE 7: value replaced by the<br/>datapoint's own enum member, verbatim"| PUT["PUT /datapoints/values"]
@@ -1166,6 +1201,11 @@ flowchart TB
     an unconfigured gauge *and* every temperature gauge publish) is never typed. A unit is claimed
     only where every DPT the quantity can arrive in shares it; a power gauge is kW or W with
     nothing published to tell them apart, so it becomes a number with statistics and no unit.
+    🪤 That holds even for a gauge set to **Energy meter**, which is the one case that now reads as
+    an inconsistency beside edge 52b: a gauge publishes `dpt.generic` with an **empty** unit
+    whatever its Device setting says, so there is no label to fall back on, and the untyped number
+    is the only honest answer. The promotion of 2026-12-03 was asked and answered about an Energy
+    *equipment*'s cumulative slots, not about this one.
 
 13. **Match on the whole URN.** Vendor types exist
     (`urn:knx:fct.schneider.logicThermostat.type.thermostat`). Splitting on `.` and taking the last
@@ -1368,7 +1408,7 @@ Asymmetries on it:
 | `coordinator.py` | `api` collections | `{"locations", "functions", "datapoints"}`, `entity_plan`, plus `UpdateFailed` / `ConfigEntryAuthFailed` | `DataUpdateCoordinator` listeners |
 | health coordinator | `api.async_get_health` | flat health dict | same |
 | `widgets.py` | a function dict | one of `light`/`switch`/`cover`/`climate`/`lock`/`sensor`/`binary_sensor`/`scene`/`skip` | pure call |
-| `datapoints.py` | a datapoint dict (its `types`, `unit`, `enum`, `value`); a function's types | a role, an on/off state, a parsed number, a Celsius value | pure call |
+| `datapoints.py` | a datapoint dict (its `types`, `unit`, `enum`, `value`); a function's types | a role, an on/off state, a parsed number, a Celsius value, and — since 2026-12-03 — **a Home Assistant energy unit from the published label** (`energy_unit`, the one answer in this module taken from the payload rather than from a table of its own; `None` for an unrecognised label, which is a full answer) | pure call |
 | `plan.py` | the functions of the last poll | `{platform: [spec]}`, where a spec is a composite (`function_id`) or a datapoint (`datapoint_id`, `role`, `diagnostic`) | pure call |
 | `health.py` | `deviceInfo`, `SystemStatus` | `device_id`, firmware, hardware, architecture, uptime, loads, memory %, storage % | pure call |
 | `identity.py` | a controller info payload, a legacy unique id, or a device's identifiers plus the exported function ids | a normalised MAC or a serial — **`None` on firmware 3.1.0**, which publishes neither (measured 2026-11-21: `deviceInfo` returns only `architecture`, `fwVersion`, `hwVersion`, `lastUpdate`, `uptime`), so a manually added entry keeps its original `unique_id` for life and only the DHCP path ever learns a MAC. Handled, not a bug; `/.well-known/knx` carries no identity either, and `/node`'s `id` ends in `456789101112`, which looks like a vendor placeholder and must not be adopted as identity on the evidence of one unit | pure call |
@@ -1384,7 +1424,7 @@ Asymmetries on it:
 | `select.py` | one datapoint | options (the published enum), current option; writes a member verbatim | coordinator |
 | `number.py` | one datapoint | value, min/max/step, unit; writes a number | coordinator |
 | `switch.py` | the function's datapoints, or one datapoint | `is_on`; writes `on`/`off` | coordinator |
-| `sensor.py` | backup manager state; health coordinator; one datapoint | `Last backup` (timestamp + attributes), 7 health sensors and 2 export counts (all `DIAGNOSTIC`), and a value per readable datapoint with a role-derived unit, device class and enum options | HA entity API |
+| `sensor.py` | backup manager state; health coordinator; one datapoint — **including its published `unit`, for one role only** | `Last backup` (timestamp + attributes), 7 health sensors and 2 export counts (all `DIAGNOSTIC`), and a value per readable datapoint with a role-derived unit, device class and enum options — plus, for a cumulative energy meter, the published unit, `SensorDeviceClass.ENERGY` and `TOTAL_INCREASING` instead (edge 52b) | HA entity API |
 | `button.py` | — | two `CONFIG` buttons, plus one per scene number | coordinator / backup manager |
 | `push.py` | the exported datapoint ids from the coordinator; Home Assistant's own internal URL; an inbound signed POST on its webhook; `GET /subscriptions` when reconciling | `POST /subscribe`, `DELETE /subscriptions/{id}`; `coordinator.async_apply_push_values` per verified frame; `coordinator.async_set_push_cadence`; a status of `off`/`failed`/`pending`/`live`/`degraded` with `reason`, `datapoints_subscribed`, `callbacks_received`, `callbacks_rejected`, `delivery_stops` and `callback_path` — never the secret | HTTPS to the controller; HA's webhook API inbound; coordinator calls; listener callbacks to the **Push** sensor |
 | `push_utils.py` | a raw frame plus its `Date` and `X-Callback-Signature`; a `POST /subscribe` response; a listed subscription record; a refusal body; an exception | a verification verdict, decoded datapoint rows, a subscribe body, a fresh secret, **a subscription id** (from a `type: "subscription"` row, else a relationship link), an orphan-path match (from `attributes.url`, else `meta.url`), and a one-line failure reason with the controller's own `detail` — host-shaped text **dropped**, never trimmed | pure call |
@@ -1461,6 +1501,17 @@ controller.
   they run — HACS's *Redownload*, or the `marketplace` client's install-a-specific-version, which
   its measured `supported_features` of 23 includes — then a restart. Nothing in this repo can
   initiate it, see it, or know a candidate was ever taken. Nothing here reaches an installation.
+- 🆕 **A wrong energy number that has already entered long-term statistics.** Since 2026-12-03 a
+  cumulative meter is a `TOTAL_INCREASING` energy sensor (edge 52b), so Home Assistant's recorder
+  keeps hourly and daily sums of it and the Energy dashboard adds them up. If the group object's
+  free-text `units` was wrong, nothing in the payload can say so (edge 52a) — and correcting that
+  text on the controller only stops *further* wrong values: it does not un-record the ones already
+  summed, and the 1000× step it causes is itself indistinguishable from a meter rollover, which is
+  what that state class treats as a fresh start. The remedy is Home Assistant's own statistics
+  adjustment, per statistic, outside this integration. ⚪ **Inferred** from what `TOTAL_INCREASING`
+  means to the recorder; nothing here has produced or repaired such a record, and the one
+  installation with readings exports no `fct.power` function yet. It is the first thing on this page
+  whose cost is borne by Home Assistant's database rather than by the registry or the controller.
 - **A write that lands on the bus.** No undo, by nature. This is why there is no bulk-write or
   scene-firing surface here.
 - **A device the user deletes through edge 63.** Home Assistant removes the device and its
@@ -1516,7 +1567,7 @@ controller.
 | `no_longer_exported` names something the installer insists still exists | **the list is honest about the export, not about the widget** | the join is against the ids of the last successful poll, so a widget whose `disable_export` was just set, or one the controller dropped while recomputing its export, is indistinguishable in that file from one that was recreated. Two guards exist and neither covers this: a poll that fails serves the previous complete data (so the ids do not thin out), and an export of **zero** ids reports nothing at all rather than condemning the whole registry. The resolution is a second file after a good poll, not a change here |
 | A reading, control or flag the controller exports has no entity | the plan | `plan.py` assigns a platform to every datapoint; only the `dpt.uuid` automation-trigger virtuals and whole `skip` categories (media, camera, Content) are dropped on purpose. Anything else missing is a gap in `datapoint_platform` |
 | A tunable-white or CCT light has brightness in HA but **no colour temperature** | **not a fault, and not a missing feature here** | measured over the controller's whole widget catalogue (47 types, 269 slots, 2026-11-27): **no widget has a colour-temperature slot**, so no datapoint for one is ever published and no archetype for one can exist. Even the workaround does not surface: a multi-channel dimmer's spare channel can drive a DPT 5.001 CCT actuator, but it exports as another `fct.dimming` with the *same* archetypes as brightness, so it arrives as a second ordinary dimmable light and nothing in the data can tell it apart. The route is Home Assistant's own KNX integration over KNX/IP, alongside this one. Do not add a role for it |
-| A gauge tile's sensor has an eye icon, no unit and no graph | **the tile, and for a temperature the controller** | a gauge whose **Device** setting names its quantity is typed from the function URN it publishes (humidity → `%`, CO2 → ppm, brightness → lux; power/energy/voltage/current/frequency/wind speed → a number with statistics but no unit, because the API never says kW from W). A gauge with no Device set publishes `fct.schneider.generic` and stays a plain string sensor — **as does every temperature gauge**, since that enum has no temperature value. Do not give `dpa.417.65` a temperature role to fix it: the slot takes any DPT, and °C for a temperature gauge would be °C for every other gauge too. 🆕 **The fix is a widget choice on the controller and it needs nothing here**, measured 2026-11-28 and verified against this code on 2026-11-30: the *same* temperature object on an `se-co2-humidity` tile with only its `temperature-value` slot bound exports `urn:knx:fct.airQuality` with a `dpt.valueTemp` datapoint and a real unit, which `plan_entities` turns into exactly **1 sensor with `ROLE_TEMPERATURE`** — °C, a temperature device class and long-term statistics, no code change. The control arm is what makes it decisive: the same object on an `se-gauge` *with* min/max/decimals set still exports `dpt.generic` with an empty unit. So re-create the tile as a Multi Sensor; and failing that, read the sensor over KNX/IP with HA's own KNX integration. 🪤 Expect the old gauges to **stay** beside any new tiles — nothing here removes an entity, and the existing 15 were deliberately left alone |
+| A gauge tile's sensor has an eye icon, no unit and no graph | **the tile, and for a temperature the controller** | a gauge whose **Device** setting names its quantity is typed from the function URN it publishes (humidity → `%`, CO2 → ppm, brightness → lux; power/energy/voltage/current/frequency/wind speed → a number with statistics but no unit, because the API never says kW from W). A gauge with no Device set publishes `fct.schneider.generic` and stays a plain string sensor — **as does every temperature gauge**, since that enum has no temperature value. Do not give `dpa.417.65` a temperature role to fix it: the slot takes any DPT, and °C for a temperature gauge would be °C for every other gauge too. 🆕 **The fix is a widget choice on the controller and it needs nothing here**, measured 2026-11-28 and verified against this code on 2026-11-30: the *same* temperature object on an `se-co2-humidity` tile with only its `temperature-value` slot bound exports `urn:knx:fct.airQuality` with a `dpt.valueTemp` datapoint and a real unit, which `plan_entities` turns into exactly **1 sensor with `ROLE_TEMPERATURE`** — °C, a temperature device class and long-term statistics, no code change. The control arm is what makes it decisive: the same object on an `se-gauge` *with* min/max/decimals set still exports `dpt.generic` with an empty unit. So re-create the tile as a Multi Sensor; and failing that, read the sensor over KNX/IP with HA's own KNX integration. 🪤 Expect the old gauges to **stay** beside any new tiles — nothing here removes an entity, and the existing 15 were deliberately left alone. 🪤 A gauge set to **Energy meter** is the one case that now looks like an inconsistency and is not: an Energy *equipment*'s meter slot is typed from its published label (edge 52b), while a gauge publishes `dpt.generic` with an **empty** unit whatever its Device setting says, so there is nothing to type from and it stays a bare number |
 | A thermostat's fan turned off when the thermostat was turned off | the integration, if roles ever merge again | the two are different archetypes (`dpa.417.72` the thermostat, `dpa.417.70` the fan manual mode) and carry different roles for this reason |
 | A cover's position reads inverted | the actuator's convention vs KNX's | `cover.py` assumes the KNX convention (0 % = fully up) and inverts for HA. Not verified against hardware; the widget's own `height-invert` slot is measured not to affect what the API publishes |
 | A cover's stop button moves the shutter | the actuator's stop object | the integration sends the value the controller's own stop button sends (raw 0 = `decrease`, measured). An actuator wired to stop on 1 would move instead |
@@ -1616,6 +1667,7 @@ controller.
 | A frame the integration refuses never reaches entity state | **inferred from code**, unit-tested | an unsigned, mis-signed or oversized frame is counted and dropped before `async_apply_push_values` is reached, and a datapoint id the last poll did not return is ignored. The endpoint answers 200 either way: what the delivery daemon does with a non-200 is **not measured**, so provoking it is not worth the diagnostic |
 | Push degrading always lands on working polling | **inferred from code** | every failure path — no reachable HA URL, a refused `POST /subscribe`, a callback that never arrives, delivery stopping mid-run — calls `async_set_push_cadence(False)` and leaves the coordinator on `scan_interval`, which is what the integration did before push existed. Reasoned from the code and from the fact that the poll is never cancelled, **not** demonstrated in a real Home Assistant |
 | Edge 52a: a `fct.power` value's scale comes from the group object's free-text `units`, and **nothing in the payload moves when it does** | **measured 2026-11-27, corrected 2026-11-28** | an A/B on one object, one bus value and one datapoint id: changing nothing but that text moved the published value `7000` → `7` while `attributes.unit` stayed `Wh`, as did the id and the `@type`. The correction matters as much as the measurement — the first round read it as a straightforward DPT-to-unit question, and it is not one: 13.013 is natively kWh and is published as Wh. Measured upstream, not here, and written up in [docs/controller-api.md](controller-api.md); nothing in this repo re-ran it. The code's response is three refusals rather than a conversion, which is why this row cannot rot: **there is nothing to key a fix on**, so no future measurement can make one correct |
+| 🆕 Edge 52b: a cumulative energy meter is typed from the datapoint's own published label | **deliberately split four ways, and the split is the whole row** — the mechanism is **measured upstream**, the `Wh` label rests on **one A/B and nothing wider**, the `kWh`/`MWh` keys are ⚪ **inferred and have never matched anything from hardware**, and the code is **inferred from code**, unit-tested | the mechanism is the 2026-11-28 A/B of edge 52a read the other way round: changing the group object's free text moved the published value `7000` → `7` while `attributes.unit` stayed `Wh` throughout, which is what establishes that the controller publishes the **base** unit beside the already-converted number — so the label agrees with the value it sits next to. ✅ That reading is corroborated from the controller side, independently of ours: the wizard project's own architecture revision of 2026-12-03 records the same A/B as a direction asymmetry ("the `units` string is the scale factor, and `attributes.unit` reads the same in both directions"). 🪤 **What is *not* measured is the table.** `Wh` is the only label this firmware has ever been seen publishing, from that single A/B; `kWh` and `MWh` are in `ENERGY_UNITS` so that a controller which *does* publish a scaled label is typed rather than silently untyped, and they are **not** a claim that one ever does. No Energy equipment on the one live controller has had its `attributes.unit` read at all — that installation exported no `fct.power` function at the 2026-12-02 read, and the two the wizard created that morning were removed by hand. The Home Assistant half is read off the code and pinned by `tests/test_datapoints.py` and `tests/test_platform_entities.py`, with **both new entity assertions mutation-checked** before being trusted (forcing `MEASUREMENT` breaks the positive case, accepting any unit string breaks the fallback) — this page's own rule about a fixture that the code cannot read, applied rather than restated. 🪜 Read the row for what it claims: that a label is published beside the value and agrees with it. Whether that label names the object's **real** quantity is a property of the installer's free text, is undetectable from here by construction, and is the risk the owner accepted in terms on 2026-12-02 |
 | A measured room temperature on an `se-co2-humidity` tile arrives as a real °C sensor with statistics | **measured upstream 2026-11-28**, and **verified against this code by running it** on 2026-11-30 | the upstream half is a live read: that widget with **only** its `temperature-value` slot bound exports `urn:knx:fct.airQuality` with a `urn:knx:dpt.valueTemp` datapoint, unit `C`, reading a real value — so the firmware catalogue's `requiredForApp` list of all three slots describes the Touch editor and not the export gate. The control arm is what makes it decisive: the *same* object on an `se-gauge` with min/max/decimals set still exports `dpt.generic` with an empty unit. The half this repo owns was then run rather than reasoned — that shape yields exactly 1 sensor with `ROLE_TEMPERATURE`, the three-slot shape yields temperature + humidity + CO2, and both are pinned in `tests/test_plan.py`. 🪤 The one-slot case is asserted **twice**, once with the archetype the three-slot arm publishes and once with an archetype the role map has never seen, because the measurement recorded the DPT and the unit for that arm but **not** the archetype — so `dpt.valueTemp` alone has to be enough. Do not expect these entities on the one real installation yet: the upstream change sits in a build its own release note marks not built and not installed |
 | Edge 63: the Delete-device permission | ✅ **measured 2026-12-01** for the permission and the removal; still **inferred from code** for all three refusals | the pure half was always unit-tested (`tests/test_identity.py` covers `device_is_removable`, `function_id_from_identifiers`, the empty-export refusal and the controller device). The field half is now the stronger evidence: on the stable v0.10.0 and after a 51 s restart the entry reported `supports_remove_device: true`, **40 of 40** `config/device_registry/remove_config_entry` calls succeeded with **0 refusals**, the registry went **69 devices → 29**, all **41 entities** were untouched with 0 unavailable, and it was still 29 a poll cycle later — which also means the dynamic add path did not re-create what a user had deleted. 🪤 **The three refusals were deliberately not exercised and this row should stay split**: a refusal that wrongly permitted would delete a live device and its history, so the negatives are tested where a mistake is free. By the same logic, what a user *sees* on the device page and whether the refusal messages read sensibly is still unknown — nobody was watching the UI, the evidence is the websocket result and the registry counts |
 | Edge 54's body cap bounds the *read* rather than measuring it afterwards | **inferred from code**, unit-tested | `tests/test_push_api.py` covers it. The reasoning is the part worth checking rather than the code: `request.content_length` is `None` for a chunked request, so the pre-read check cannot bound anything, and `StreamReader.read(n)` returns what has arrived rather than `n` bytes, so the loop reads to one byte past the cap and then refuses. **No oversized or chunked callback has ever been sent by a controller** — the frames measured are small and have a `Content-Length` — so the path this closes has never been seen in use, and it is closed because the endpoint is unauthenticated by necessity, not because anything exercised it |
@@ -1639,7 +1691,7 @@ controller.
 | The dynamic add path (`async_setup_plan_entities` firing on a later poll) runs in a real Home Assistant | ✅ **observed-only 2026-11-29, and now observed *at scale and from the installation's own side* 2026-12-02** | it had been on the never-run list since v0.8.0 and came off it by accident: Home Assistant's own frame warning for the deprecated `via_device` is raised from exactly that call site, on that installation, which proved the later-poll branch executed. That evidence was a deprecation warning — as indirect as `observed-only` gets, and it is now superseded by a direct one. After 24 `fct.switchingSocket` tiles were created on the controller, the owner reports **~24 new switch entities appeared on their installation on their own, with no Home Assistant restart**. So the branch is exercised carrying a burst rather than a trickle, and the two readings bracket it usefully: it adds what the plan grew (24 in one poll), and the 2026-12-01 removal run showed it does **not** re-create what a user deleted (29 devices, still 29 a poll cycle later). ⚪ Still `observed-only` rather than `measured` for one honest reason: nobody instrumented the poll that did it — the evidence is the entity count on one side and the function count on the other, taken after the fact. The next burst due is the wizard's `fct.airQuality` tiles, and it should be read the same way |
 | Every value that installation's controller publishes sits at its type default | **measured 2026-11-29, and explained — the controller is not on the house bus** | 29 numeric datapoints at `0`, 12 switch datapoints `off`, enums on a first member, the two automation virtuals on the nil UUID — with no change across 72 h of Home Assistant history in a lived-in house, while the poll succeeded every 10 s in ~0.7 s. Three things this is **not**: not a parsing fault here (the values arrive that way), not the frozen-export row above (that was measured to leave values *live*), and not a failing poll (`last_update_success true`, zero `consecutive_server_errors`). 🆕 The controller-side round closed it the same day: **0 of that installation's 434 house group objects has ever received a telegram**, 7 days of the controller's own object log hold zero house rows, every object carrying a value is one of this project's own `32/*` fixtures, and an authorised `GroupValue_Read` left the box and went unanswered — the owner then confirmed the controller is not attached to their bus. So every layer in this diagram is faithful and the repair is a wire; see [§7](#7-failure-attribution) |
 | The whole decision chain runs clean against that installation's **current** export — 13 locations, 51 functions, 63 datapoints | **verified by running this code against the live export, 2026-12-02** — not measured on a controller by this page, and not reasoned from the code either | the export was read off the controller by the Wiser agent and the decision chain was then run over it here: **24 switch specs** (one per `fct.switchingSocket`, each consuming its single writable `dic:dpa.417.70`), 11 light, 15 sensor — **50 entities against 51 functions**, with the `fct.alarmAutomation` virtual correctly skipped, **0 orphan datapoints, 0 datapoints without a role and 0 leftover datapoint entities** from any socket. This is the widest real export this page has ever been checked against and the only code change it needed was none. 🪤 Read what it is evidence *about*: the classification, role and plan decisions on real data, and **not** the Home Assistant half — the entity count on the installation is the owner's report (see the dynamic-add row), not something taken from a registry here |
-| A `fct.schneider.power.equipment.<family>` URN this page has never seen still degrades correctly | **verified by running it 2026-12-02**, with a negative control in the same run | the controller-side Energy app copies an equipment's family into the function's second `@type`, and the wizard's is **`custom`** — a member of a 27-value enum chosen with no reference to Home Assistant, i.e. the same hostile-vocabulary case as `fct.schneider.device.<name>`. Run against that exact two-slot shape (`dic:dpa.65531.51` active power, `.52` cumulative consumption, both read-only): `classify_function` → `sensor`, the two roles resolve, `plan_entities` → **2 sensor entities, nothing on any other platform, 0 datapoints without a role**. 🪜 Why it is safe whatever the family string says: both slots are **read-only**, so `composite_is_viable` finds no writable role and the function degrades to datapoint sensors by the [§3](#3-components-and-responsibilities) contract rather than by anything knowing the word `custom`. The negative control is what makes this a measurement rather than a fixture reading its own answer back — an archetype the role map has never seen answered `None` in the same run |
+| A `fct.schneider.power.equipment.<family>` URN this page has never seen still degrades correctly | **verified by running it 2026-12-02**, with a negative control in the same run | the controller-side Energy app copies an equipment's family into the function's second `@type`, and the wizard's is **`custom`** — a member of a 27-value enum chosen with no reference to Home Assistant, i.e. the same hostile-vocabulary case as `fct.schneider.device.<name>`. Run against that exact two-slot shape (`dic:dpa.65531.51` active power, `.52` cumulative consumption, both read-only): `classify_function` → `sensor`, the two roles resolve, `plan_entities` → **2 sensor entities, nothing on any other platform, 0 datapoints without a role**. ⬛ That run predates edge 52b by a day, so read it precisely: `.52` answered `ROLE_MEASUREMENT` then and answers `ROLE_ENERGY` now, and the **plan** outcome is what was verified and is unchanged — the platform split does not depend on which of the two roles it is. The published label in that shape was never read, which is why 52b's own row is split as it is. 🪜 Why it is safe whatever the family string says: both slots are **read-only**, so `composite_is_viable` finds no writable role and the function degrades to datapoint sensors by the [§3](#3-components-and-responsibilities) contract rather than by anything knowing the word `custom`. The negative control is what makes this a measurement rather than a fixture reading its own answer back — an archetype the role map has never seen answered `None` in the same run |
 
 ### Never probed
 
@@ -1731,6 +1783,18 @@ controller.
   afterwards. 🪤 That is not free: this page already records that doing so **spends that
   installation's entity registry permanently** (60 of 73 strays were ours), so the cost of the next
   write measurement is a hand-deletion round for the owner. Ask before planning one.
+- 🆕 **A published energy label, from a real Energy equipment.** Edge 52b decides a sensor's unit,
+  device class and state class off `attributes.unit`, and **no controller has ever been watched
+  publishing that field for one of these slots**: the `Wh` it expects comes from the 2026-11-28 A/B
+  on a `fct.power` object, the one live installation exported no `fct.power` function at the
+  2026-12-02 read, and the two equipments the wizard created that morning were deleted by hand
+  before anything read them back. So the typed path has never run against hardware; the untyped
+  fallback is what every real reading has produced so far. 🪤 The two unprobed sub-cases are the
+  ones that would be noticed in opposite ways: a label this firmware spells differently (a trailing
+  space is handled, a different case is **not**, on purpose) shows a bare number and looks like the
+  old behaviour, while a label that is right about the unit and wrong about the object's real DPT
+  shows a confident number that is wrong by a thousand. What to ask for when an Energy equipment
+  next exports: the datapoint's `attributes.unit` verbatim, beside the value.
 - Multi-controller setups. The code supports them (`hass.data[DOMAIN]` is keyed by `entry_id`,
   pruning and filenames are per host, the service fans out), but nothing in the repo records this
   being run against two controllers at once.
@@ -1756,6 +1820,24 @@ are not changes to this diagram.
 
 Both Mermaid blocks on this page are validated by parsing them with `mermaid.parse`, not by eye.
 For this revision: 2 blocks, 0 failures.
+
+🆕 **A behaviour change can arrive with its own paperwork already done, and that is the most
+convincing way for this page to go stale.** The 2026-12-04 revision found exactly that: `55fc826`
+changed what an energy meter is, and `ea2fa56` followed the same morning and corrected six claims
+about it across five places — the load-bearing paragraph, edge 52a, a
+[§3](#3-components-and-responsibilities) row, [§4](#4-the-load-bearing-data-path) item 10 and both
+of [§7](#7-failure-attribution)'s energy rows — all of them accurate. What that commit did not reach
+was **both master diagrams** (the ASCII box and the Mermaid node still read "energy gets NO unit"),
+the [§3](#3-components-and-responsibilities) row that promised units were "never from the
+controller's own unit string", [§5](#5-per-component-in--out), and
+[§8](#8-confidence) — where the new decision had no row at all, so the page typed a unit off a
+field whose only evidence it never stated. 🪜 The generalisable half: **prose upkeep is not diagram
+upkeep.** A reader who follows a correction through the paragraphs will believe the page is current,
+and the two things most likely to be left behind are the picture (which no `grep` of the changed
+claim will hit, because it is drawn in different words) and the confidence table (which records
+*evidence* rather than behaviour, so a behaviour change leaves it looking untouched rather than
+wrong). When a diff to this file is docs-only and follows a code commit, check those three places
+first, and check the drawings in both notations.
 
 🆕 **And the ASCII and the Mermaid are one claim in two notations, so they must be edited in the
 same pass.** The 2026-12-03 revision paid for this: the commit that moved edge 1d's actor from the
