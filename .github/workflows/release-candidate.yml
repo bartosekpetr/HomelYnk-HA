@@ -80,6 +80,11 @@ concurrency:
 
 jobs:
   candidate:
+    # The publisher is live in exactly one repository. The private mirror
+    # (bartosekpetr/HomelYnk-HA-rc) is fed a copy of this file and must never
+    # cut tags or mirror onto itself: it is an archive, not a second source of
+    # truth. Do not rely on a failing gate to hold it back.
+    if: github.repository == 'bartosekpetr/HomelYnk-HA'
     runs-on: ubuntu-latest
     permissions:
       # Pushing the candidate tag and creating the release. Note what is NOT

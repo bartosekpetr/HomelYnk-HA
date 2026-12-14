@@ -12,6 +12,12 @@ permissions:
 
 jobs:
   lint:
+    # The private archive mirror (bartosekpetr/HomelYnk-HA-rc) receives this
+    # whole tree, .github/ included. The `hacs` job can never pass on a private
+    # repository, so Validate there was red 25/25 and hid whether the rest held.
+    # The mirror is an archive, not a CI surface: skip every job there. Forks
+    # and the public repo are unaffected.
+    if: github.repository != 'bartosekpetr/HomelYnk-HA-rc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,6 +34,7 @@ jobs:
         run: ruff format --check .
 
   tests:
+    if: github.repository != 'bartosekpetr/HomelYnk-HA-rc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +51,7 @@ jobs:
         run: python -m compileall -q custom_components scripts tools tests
 
   hassfest:
+    if: github.repository != 'bartosekpetr/HomelYnk-HA-rc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,6 +60,7 @@ jobs:
       - uses: home-assistant/actions/hassfest@86d4564712fa02543c808e3a693dd04f9d3f8361 # master
 
   hacs:
+    if: github.repository != 'bartosekpetr/HomelYnk-HA-rc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

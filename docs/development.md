@@ -85,6 +85,8 @@ It does **not** replace the process above. A candidate is never promoted by itse
 
 If the secret is ever added, that leg moves back into the run and wins: same build, same minute, no second actor. A mirror failure then turns the run red on purpose.
 
+🪤 **The mirror receives this tree, `.github/` included, so both workflows carry a repository guard and it is load-bearing.** `candidate` runs only where `github.repository == 'bartosekpetr/HomelYnk-HA'`, and every `Validate` job skips on `bartosekpetr/HomelYnk-HA-rc`. Before the guard, `Validate` was red 25/25 there (the `hacs` job cannot validate a private repository) and the nightly publisher ran as far as the HACS gate and was stopped by nothing else. Do not "fix" that red with `ignore: hacs` on the mirror's copy: it would arm a second publisher.
+
 **When a candidate is cut.** Nightly at 01:07 UTC (02:07 Europe/Prague in winter, 03:07 in summer — GitHub cron is UTC only), plus *Run workflow* by hand. All of the following must hold, and every answer comes out of the tag graph, so there is no state file to drift:
 
 1. `main`'s tip is not already a release.
