@@ -467,4 +467,7 @@ def test_an_unreadable_body_simply_has_no_explanation(payload):
 def test_a_reason_falls_back_to_the_status_when_the_body_explained_nothing():
     err = WiserKnxServerError("... returned HTTP 503", status=503, detail=None)
 
-    assert subscribe_failure_reason(err) == "WiserKnxServerError (HTTP 503)"
+    # a 503 that explained nothing is "busy", never "full" (SMA-3045)
+    assert subscribe_failure_reason(err) == (
+        "WiserKnxServerError (HTTP 503): controller busy, retrying"
+    )

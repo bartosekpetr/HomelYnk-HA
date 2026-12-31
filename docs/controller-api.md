@@ -945,6 +945,32 @@ per callback url (every record in both runs was this project's or the integratio
 consumer's share is unknown), and whether a cap exists on ids per subscribe body — it cannot be
 probed on an installation that exports only 44 datapoints, and 44 in one body is accepted.
 
+### 3g. A switched-off API and a busy controller (SMA-3045)
+
+What the integration assumes, and how sure each part is:
+
+| Behaviour | Source | Firmware coverage |
+| --- | --- | --- |
+| With local access to the 3rd Party API off, every API path answers `404` | reported for current firmware | **not yet re-measured here** |
+| `POST /subscribe` full list: `503` with "too many subscriptions" | measured 2026-11-29 (§3d, §3f) | firmware 3.1.0 only |
+| `POST /subscribe` busy: `503` with a different or no explanation | reported, body **not yet recorded** | not measured |
+| `/.well-known/knx` answers 200 on a unit with the API on | seen 2026-12-31 (unauthenticated GET) | one 3.1.0 unit |
+
+Decisions that do not depend on the unmeasured rows:
+
+- A `404` on the API alone never proves the API is off - a wrong address gives the same
+  answer. The integration calls it "switched off" only if the management API answers the
+  same credentials with the controller's identity.
+- A `503` is "full" only when the controller's own words say so; everything else is "busy".
+  Both go through the same retry back-off, and reconciliation of old subscriptions is
+  unchanged.
+- Unknown `dic:dpa.*` archetypes (for example `dpa.800.67`, which has no row in the role
+  map) and unknown function types become plain sensors or nothing; they never raise.
+
+**Still open:** the body of the switched-off 404 and of a busy 503, `dpa.800.67`'s meaning
+and the `se-scene-local-control` export have to be read off a unit and written here, for
+firmware 3.1.0 first, then 3.0.0 and 2.8.3. Until then this table is the honest state.
+
 ## Privacy rules for real data
 
 - `wiser_dump_raw.json`, `wiser_backup_*.bin`, `wiser_mgmt_probe.json` and Touch backup JSON files (`touch_backup*.json`) are private. All of them are git-ignored; never copy any of them into the repo or into chat output.

@@ -62,6 +62,17 @@ class WiserKnxConnectionError(Exception):
         self.detail = detail
 
 
+class WiserKnxApiDisabledError(WiserKnxConnectionError):
+    """Raised when the controller is there but its 3rd Party API answers 404.
+
+    Newer firmware answers 404 to every 3rd Party API path while local access
+    to that API is switched off. A 404 alone is also what a wrong address
+    (some other web server) gives, so this is raised only when the controller
+    proves it is a Wiser controller by answering its management API with the
+    same credentials - see `WiserKnxClient._async_not_found`.
+    """
+
+
 class WiserKnxServerError(WiserKnxConnectionError):
     """Raised when the controller answers 5xx, i.e. reached but unable to answer."""
 
@@ -322,13 +333,36 @@ class WiserKnxClient:
                         "Authentication failed (HTTP %s) at %s", resp.status, url
                     )
                     return False
-                raise WiserKnxConnectionError(
-                    f"Unexpected HTTP {resp.status} from {url}", status=resp.status
-                )
+                not_found = resp.status == 404
+                if not not_found:
+                    raise WiserKnxConnectionError(
+                        f"Unexpected HTTP {resp.status} from {url}", status=resp.status
+                    )
         except aiohttp.ClientError as err:
             raise _connection_error(f"Connection failed to {url}: {err}", err) from err
         except TimeoutError as err:
             raise WiserKnxConnectionError(f"Connection timed out to {url}") from err
+        raise await self._async_not_found(url)
+
+    async def _async_not_found(self, url: str) -> WiserKnxConnectionError:
+        """Return the error for a 404 from the 3rd Party API.
+
+        A switched-off API and a wrong address both answer 404, and the body of
+        the 404 is not a reliable witness. What is: the management API, which
+        has its own switch, answers with the controller's identity. If it does,
+        the address is a Wiser controller whose 3rd Party API is off; if it does
+        not (or refuses the credentials), the plain 404 is reported as before.
+        """
+        plain = WiserKnxConnectionError(f"{url} returned HTTP 404", status=404)
+        try:
+            await self.async_get_device_info()
+        except (WiserKnxAuthError, WiserKnxConnectionError):
+            return plain
+        return WiserKnxApiDisabledError(
+            f"{url} returned HTTP 404 while the controller answers its management API: "
+            "the 3rd Party API looks switched off (turn on local access for it)",
+            status=404,
+        )
 
     async def _async_get_items(self, resource: str) -> list[dict[str, Any]]:
         """GET a collection from the 3rd party API and return its `data` list.
@@ -384,17 +418,21 @@ class WiserKnxClient:
                     raise WiserKnxServerError(
                         f"{url} returned HTTP {resp.status}", status=resp.status
                     )
-                if resp.status != 200:
+                not_found = resp.status == 404
+                if resp.status != 200 and not not_found:
                     raise WiserKnxConnectionError(
                         f"{url} returned HTTP {resp.status}", status=resp.status
                     )
-                json_data = await resp.json(content_type=None)
+                if not not_found:
+                    json_data = await resp.json(content_type=None)
         except aiohttp.ClientError as err:
             raise _connection_error(f"Request to {url} failed: {err}", err) from err
         except TimeoutError as err:
             raise WiserKnxConnectionError(f"Request to {url} timed out") from err
         except ValueError as err:
             raise WiserKnxConnectionError(f"Invalid JSON from {url}: {err}") from err
+        if not_found:
+            raise await self._async_not_found(url)
         return (json_data or {}).get("data") or []
 
     async def get_locations(self) -> dict[str, dict[str, Any]]:
