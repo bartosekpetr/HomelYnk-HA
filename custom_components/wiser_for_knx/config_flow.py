@@ -25,6 +25,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import (
+    WiserKnxApiDisabledError,
     WiserKnxAuthError,
     WiserKnxCertificateError,
     WiserKnxClient,
@@ -229,6 +230,8 @@ class WiserKnxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._pending_input = dict(user_input)
             self._pending_fingerprint = found
             return "untrusted_certificate"
+        except WiserKnxApiDisabledError:
+            return "api_disabled"
         except WiserKnxConnectionError as err:
             _LOGGER.debug(
                 "Cannot connect to Wiser for KNX at %s: %s", host, err, exc_info=True
@@ -489,6 +492,8 @@ class WiserKnxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 authenticated = await client.authenticate()
             except WiserKnxAuthError:
                 errors["base"] = "invalid_auth"
+            except WiserKnxApiDisabledError:
+                errors["base"] = "api_disabled"
             except WiserKnxConnectionError:
                 errors["base"] = "cannot_connect"
             else:

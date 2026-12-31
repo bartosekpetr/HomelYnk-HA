@@ -338,6 +338,27 @@ def safe_error_detail(payload: Any) -> str | None:
 _HAS_IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 
 
+#: The controller's own words for a full subscription list (measured 2026-11-29).
+_CEILING_PHRASE = "too many subscriptions"
+
+
+def is_subscription_ceiling(err: BaseException) -> bool:
+    """True when a refused subscribe means the controller's list is full.
+
+    A 503 has two meanings on current firmware: the measured "There is too many
+    subscriptions. Free some to unblock" (a counted ceiling that only deleting
+    records clears) and a plain "busy right now" that clears on its own. Only
+    the controller's `detail` tells them apart, so a 503 without that sentence
+    is treated as busy, never as a full list.
+    """
+    detail = getattr(err, "detail", None)
+    return (
+        getattr(err, "status", None) == 503
+        and isinstance(detail, str)
+        and _CEILING_PHRASE in detail.lower()
+    )
+
+
 def subscribe_failure_reason(err: BaseException) -> str:
     """Name a failed `POST /subscribe` in one line fit for an entity attribute.
 
@@ -361,6 +382,10 @@ def subscribe_failure_reason(err: BaseException) -> str:
     name = type(err).__name__
     status = getattr(err, "status", None)
     detail = getattr(err, "detail", None)
+    if status == 503 and not is_subscription_ceiling(err):
+        # busy, not full: say so, so nobody goes deleting subscriptions
+        busy = f"{name} (HTTP 503): controller busy, retrying"
+        return f"{busy} - {detail}" if isinstance(detail, str) and detail else busy
     head = f"{name} (HTTP {status})" if isinstance(status, int) else name
     if isinstance(detail, str) and detail:
         return f"{head}: {detail}"

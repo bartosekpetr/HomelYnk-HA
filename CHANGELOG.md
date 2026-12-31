@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- **A switched-off 3rd Party API is now named.** Newer firmware answers 404 to every
+  3rd Party API request while local access to that API is off, which setup reported as a
+  generic connection error. When that 404 comes from an address whose management API
+  answers with the same credentials, setup (and the running integration) now says the
+  3rd Party API looks switched off and where to turn it on. A 404 from anything else
+  (a wrong address) stays a plain connection error.
+- **A busy controller is no longer reported as a full subscription list.** A `503` on
+  `POST /subscribe` is labelled "too many subscriptions" only when the controller says so;
+  any other 503 is shown as "controller busy, retrying". Both were already retried on the
+  existing back-off; only the label changed.
+- Unknown datapoint archetypes and function types are covered by a test that they fall
+  back to plain entities (or nothing) without raising.
+
 - **An energy meter's running total can now be used in the Energy dashboard.**
   0.10.0 reported it as a bare number on purpose, because the controller's energy
   datapoints carry no type information that pins watt-hours against

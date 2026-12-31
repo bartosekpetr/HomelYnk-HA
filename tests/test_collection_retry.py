@@ -92,7 +92,8 @@ def test_a_client_error_is_not_retried(status, error):
     client, calls = _client([status])
     with pytest.raises(error):
         asyncio.run(client.get_locations())
-    assert len(calls) == 1
+    # a 404 also makes one management-API call to tell "API off" from "wrong host"
+    assert len([c for c in calls if "/api/management/" not in c]) == 1
 
 
 @pytest.mark.parametrize("status", [401, 403])

@@ -62,6 +62,7 @@
     },
     "error": {
       "cannot_connect": "Failed to connect to Wiser for KNX on the specified host/port (the address answered, but not like the controller API).",
+      "api_disabled": "The controller answered, but its KNX IoT 3rd Party API looks switched off (every request returns 404). Turn on local access for the 3rd Party API in the controller's web interface (Apps page, KNX IoT 3rd Party API), then try again.",
       "invalid_auth": "Authentication failed. Please verify username and password.",
       "unknown": "An unexpected error occurred.",
       "invalid_backup_password": "The backup password must have at least 8 characters, with an uppercase letter, a lowercase letter and a digit.",

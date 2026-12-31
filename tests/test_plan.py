@@ -588,3 +588,53 @@ def test_the_energy_equipment_the_wizard_writes_becomes_two_readings():
         PLATFORM_CLIMATE,
     ):
         assert plan.get(platform) is None
+
+
+def test_unknown_archetypes_and_functions_are_skipped_cleanly():
+    """SMA-3045: items this release has never measured must not break the plan.
+
+    `dic:dpa.800.67` (a slot beside the shutter height/slat pair that has no row
+    in the role map), a made-up archetype and a function type nobody has seen
+    all arrive in one export. The known scene still becomes its button, the
+    unknown datapoints fall back to plain entities without raising, and the
+    function with no datapoints yields nothing.
+    """
+    functions = {}
+    functions.update(
+        _func(
+            "scene1",
+            ["urn:knx:fct.scene"],
+            _dp("sc", "dic:dpa.1010.54", "urn:knx:dpt.sceneControl", writable=True),
+        )
+    )
+    functions.update(
+        _func(
+            "odd1",
+            ["urn:knx:fct.somethingNew"],
+            _dp("d67", "dic:dpa.800.67", "urn:knx:dpt.scaling"),
+            _dp("dx", "dic:dpa.9999.1", "urn:knx:dpt.neverSeen"),
+        )
+    )
+    functions.update(_func("empty1", ["urn:knx:fct.somethingNewer"]))
+
+    plan = plan_entities(functions)
+
+    assert sorted(plan) == [PLATFORM_BUTTON, PLATFORM_SENSOR]
+    assert _keys(plan, PLATFORM_BUTTON) == ["sc_1"]
+    assert _keys(plan, PLATFORM_SENSOR) == ["d67", "dx"]
+    produced = {s["key"] for specs in plan.values() for s in specs}
+    assert not any("empty1" in key for key in produced)
+
+
+def test_an_airzone_with_only_a_temperature_degrades_to_one_sensor():
+    """SMA-3045: `fct.airzone` is classified as climate, but a read-only temperature
+    gives a climate nothing to write, so it must degrade to a single sensor
+    (shape measured on firmware 3.1.0, 3.0.0 and 2.8.3)."""
+    functions = _func(
+        "az1",
+        ["urn:knx:fct.airzone"],
+        _dp("t1", "dic:dpa.399.56", "urn:knx:dpt.valueTemp"),
+    )
+    plan = plan_entities(functions)
+    assert sorted(plan) == [PLATFORM_SENSOR]
+    assert _keys(plan, PLATFORM_SENSOR) == ["t1"]

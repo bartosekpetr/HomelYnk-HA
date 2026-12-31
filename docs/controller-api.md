@@ -945,6 +945,62 @@ per callback url (every record in both runs was this project's or the integratio
 consumer's share is unknown), and whether a cap exists on ids per subscribe body — it cannot be
 probed on an installation that exports only 44 datapoints, and 44 in one body is accepted.
 
+### 3g. A switched-off API and a busy controller (SMA-3045)
+
+Measured 2026-12-31 on one unit per firmware, all three on the same app builds
+(3rd Party API 1.36.3, Touch 3.20.6): **3.1.0** (main target), **3.0.0** and **2.8.3**.
+
+| Behaviour | 3.1.0 | 3.0.0 | 2.8.3 |
+| --- | --- | --- | --- |
+| API switched off: every path (collections, `/v1/node`, `/.well-known/knx`, with or without credentials) answers `404` with the body below | yes | yes | yes (see limitation) |
+| `POST /subscribe` with 25 records stored: the 26th is refused `503` "too many subscriptions" | yes | yes | yes |
+| A "busy" 503 | cannot be produced: the API's error model has exactly one 503 | same | same |
+| `dpa.800.67` | `se-airzone` slat position; not bindable, never exported | same | same |
+| `se-scene-local-control` | created by the API app when a scene is attached to a room; binds no group object, so no function or datapoint is exported | same | same |
+
+Switched-off 404 (`application/json`, 85 bytes; `status` is a **string**):
+
+```json
+{"errors":[{"status":"404","title":"Not found","detail":"Requested data not found"}]}
+```
+
+Full-list 503 (`status` is an **integer**):
+
+```json
+{"errors":[{"detail":"There is too many subscriptions. Free some to unblock","title":"Blocket due consumed resources","status":503}]}
+```
+
+Three different 404s, told apart by body and not by status:
+
+| Situation | Content-Type | Body |
+| --- | --- | --- |
+| 3rd Party API switched off | `application/json` | the 85-byte body above |
+| API on, resource does not exist | `text/plain` | `Not Found` |
+| Wrong address / no such route | `text/html` | the web server's HTML 404 |
+
+Decisions:
+
+- A `404` on the API alone never proves the API is off - a wrong address gives a 404 too.
+  The integration calls it "switched off" only if the management API answers the same
+  credentials with the controller's identity.
+- A `503` is "full" only when the controller's own words say so; everything else is "busy".
+  Both go through the same retry back-off. No busy 503 exists on the measured builds, so
+  this is defensive and harmless.
+- Unknown `dic:dpa.*` archetypes (`dpa.800.67` included) and unknown function types become
+  plain sensors or nothing; they never raise. `urn:knx:fct.airzone` is classified as
+  climate and, with only a read-only temperature, degrades to one sensor (pinned by a test).
+
+Known limitations (documented, not fixed here):
+
+- The "switched off" message needs the management API to answer, and it has its own
+  switch that is off on a fresh controller. With both off, the user sees the generic
+  connection error.
+- On 2.8.3 the current management app fails every request (HTTP 500), so the witness cannot
+  exist there; the same fault takes the backup endpoints and `custom/deviceInfo` down.
+- Possible later improvement, not implemented: with the API on, an anonymous GET to a
+  collection answers `401`; with it off, `404`. That needs no management app and works on
+  2.8.3. Left for the owner to decide.
+
 ## Privacy rules for real data
 
 - `wiser_dump_raw.json`, `wiser_backup_*.bin`, `wiser_mgmt_probe.json` and Touch backup JSON files (`touch_backup*.json`) are private. All of them are git-ignored; never copy any of them into the repo or into chat output.
