@@ -947,29 +947,59 @@ probed on an installation that exports only 44 datapoints, and 44 in one body is
 
 ### 3g. A switched-off API and a busy controller (SMA-3045)
 
-What the integration assumes, and how sure each part is:
+Measured 2026-12-31 on one unit per firmware, all three on the same app builds
+(3rd Party API 1.36.3, Touch 3.20.6): **3.1.0** (main target), **3.0.0** and **2.8.3**.
 
-| Behaviour | Source | Firmware coverage |
+| Behaviour | 3.1.0 | 3.0.0 | 2.8.3 |
+| --- | --- | --- | --- |
+| API switched off: every path (collections, `/v1/node`, `/.well-known/knx`, with or without credentials) answers `404` with the body below | yes | yes | yes (see limitation) |
+| `POST /subscribe` with 25 records stored: the 26th is refused `503` "too many subscriptions" | yes | yes | yes |
+| A "busy" 503 | cannot be produced: the API's error model has exactly one 503 | same | same |
+| `dpa.800.67` | `se-airzone` slat position; not bindable, never exported | same | same |
+| `se-scene-local-control` | created by the API app when a scene is attached to a room; binds no group object, so no function or datapoint is exported | same | same |
+
+Switched-off 404 (`application/json`, 85 bytes; `status` is a **string**):
+
+```json
+{"errors":[{"status":"404","title":"Not found","detail":"Requested data not found"}]}
+```
+
+Full-list 503 (`status` is an **integer**):
+
+```json
+{"errors":[{"detail":"There is too many subscriptions. Free some to unblock","title":"Blocket due consumed resources","status":503}]}
+```
+
+Three different 404s, told apart by body and not by status:
+
+| Situation | Content-Type | Body |
 | --- | --- | --- |
-| With local access to the 3rd Party API off, every API path answers `404` | reported for current firmware | **not yet re-measured here** |
-| `POST /subscribe` full list: `503` with "too many subscriptions" | measured 2026-11-29 (§3d, §3f) | firmware 3.1.0 only |
-| `POST /subscribe` busy: `503` with a different or no explanation | reported, body **not yet recorded** | not measured |
-| `/.well-known/knx` answers 200 on a unit with the API on | seen 2026-12-31 (unauthenticated GET) | one 3.1.0 unit |
+| 3rd Party API switched off | `application/json` | the 85-byte body above |
+| API on, resource does not exist | `text/plain` | `Not Found` |
+| Wrong address / no such route | `text/html` | the web server's HTML 404 |
 
-Decisions that do not depend on the unmeasured rows:
+Decisions:
 
-- A `404` on the API alone never proves the API is off - a wrong address gives the same
-  answer. The integration calls it "switched off" only if the management API answers the
-  same credentials with the controller's identity.
+- A `404` on the API alone never proves the API is off - a wrong address gives a 404 too.
+  The integration calls it "switched off" only if the management API answers the same
+  credentials with the controller's identity.
 - A `503` is "full" only when the controller's own words say so; everything else is "busy".
-  Both go through the same retry back-off, and reconciliation of old subscriptions is
-  unchanged.
-- Unknown `dic:dpa.*` archetypes (for example `dpa.800.67`, which has no row in the role
-  map) and unknown function types become plain sensors or nothing; they never raise.
+  Both go through the same retry back-off. No busy 503 exists on the measured builds, so
+  this is defensive and harmless.
+- Unknown `dic:dpa.*` archetypes (`dpa.800.67` included) and unknown function types become
+  plain sensors or nothing; they never raise. `urn:knx:fct.airzone` is classified as
+  climate and, with only a read-only temperature, degrades to one sensor (pinned by a test).
 
-**Still open:** the body of the switched-off 404 and of a busy 503, `dpa.800.67`'s meaning
-and the `se-scene-local-control` export have to be read off a unit and written here, for
-firmware 3.1.0 first, then 3.0.0 and 2.8.3. Until then this table is the honest state.
+Known limitations (documented, not fixed here):
+
+- The "switched off" message needs the management API to answer, and it has its own
+  switch that is off on a fresh controller. With both off, the user sees the generic
+  connection error.
+- On 2.8.3 the current management app fails every request (HTTP 500), so the witness cannot
+  exist there; the same fault takes the backup endpoints and `custom/deviceInfo` down.
+- Possible later improvement, not implemented: with the API on, an anonymous GET to a
+  collection answers `401`; with it off, `404`. That needs no management app and works on
+  2.8.3. Left for the owner to decide.
 
 ## Privacy rules for real data
 

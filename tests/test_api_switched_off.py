@@ -140,3 +140,28 @@ def test_a_refused_subscribe_is_retried_and_labelled_for_what_it_is(detail, expe
 
     mgr._schedule_retry.assert_called_once_with()  # the backoff ladder
     assert expect in mgr._reason
+
+
+def test_the_recorded_bodies_of_the_two_refusals_are_told_apart():
+    """Bodies as the controller sends them (firmware 3.1.0, 3.0.0, 2.8.3).
+
+    The switched-off 404 spells its status as a string, the full-list 503 as an
+    integer; neither may be mistaken for the other.
+    """
+    import json
+
+    off = json.loads(
+        '{"errors":[{"status":"404","title":"Not found","detail":"Requested data not found"}]}'
+    )
+    full = json.loads(
+        '{"errors":[{"detail":"There is too many subscriptions. Free some to unblock",'
+        '"title":"Blocket due consumed resources","status":503}]}'
+    )
+    assert off["errors"][0]["status"] == "404"
+    assert full["errors"][0]["status"] == 503
+    assert is_subscription_ceiling(
+        WiserKnxServerError("x", status=503, detail=full["errors"][0]["detail"])
+    )
+    assert not is_subscription_ceiling(
+        WiserKnxServerError("x", status=503, detail=off["errors"][0]["detail"])
+    )

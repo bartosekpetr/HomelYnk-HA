@@ -624,3 +624,17 @@ def test_unknown_archetypes_and_functions_are_skipped_cleanly():
     assert _keys(plan, PLATFORM_SENSOR) == ["d67", "dx"]
     produced = {s["key"] for specs in plan.values() for s in specs}
     assert not any("empty1" in key for key in produced)
+
+
+def test_an_airzone_with_only_a_temperature_degrades_to_one_sensor():
+    """SMA-3045: `fct.airzone` is classified as climate, but a read-only temperature
+    gives a climate nothing to write, so it must degrade to a single sensor
+    (shape measured on firmware 3.1.0, 3.0.0 and 2.8.3)."""
+    functions = _func(
+        "az1",
+        ["urn:knx:fct.airzone"],
+        _dp("t1", "dic:dpa.399.56", "urn:knx:dpt.valueTemp"),
+    )
+    plan = plan_entities(functions)
+    assert sorted(plan) == [PLATFORM_SENSOR]
+    assert _keys(plan, PLATFORM_SENSOR) == ["t1"]
