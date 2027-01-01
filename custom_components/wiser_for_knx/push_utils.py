@@ -186,6 +186,7 @@ def parse_callback_body(raw: bytes) -> list[dict[str, Any]]:
         )
     return values
 
+
 # The id is concatenated into a DELETE path, so only a plain token is trusted.
 _SUBSCRIPTION_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
