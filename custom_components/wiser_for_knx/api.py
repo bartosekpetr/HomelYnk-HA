@@ -633,6 +633,8 @@ class WiserKnxClient:
             raise WiserKnxConnectionError(f"Request to {path} timed out") from err
         except aiohttp.ClientError as err:
             raise _connection_error(f"Request to {path} failed: {err}", err) from err
+        except ValueError as err:
+            raise WiserKnxConnectionError(f"Invalid JSON from {path}: {err}") from err
         return (body or {}).get("data") or {}
 
     async def async_get_health(self) -> dict[str, Any]:

@@ -471,3 +471,16 @@ def test_a_reason_falls_back_to_the_status_when_the_body_explained_nothing():
     assert subscribe_failure_reason(err) == (
         "WiserKnxServerError (HTTP 503): controller busy, retrying"
     )
+
+
+def test_verify_rejects_a_non_ascii_signature_header_without_raising():
+    assert not verify_callback_signature(SECRET, "sig\u00e9", PATH, AUTHORITY, DATE, BODY)
+
+
+@pytest.mark.parametrize("bad", ["../subscriptions", "a/b", "a?x=1", "", "x" * 65, "a b"])
+def test_subscription_id_with_path_characters_is_refused(bad):
+    row = {"type": "subscription", "id": bad}
+    assert subscription_id_from_response({"data": [row]}) is None
+    link = {"links": {"related": f"/subscriptions/{bad}"}}
+    payload = {"data": [{"id": "dp", "relationships": {"datapointSubscription": link}}]}
+    assert subscription_id_from_response(payload) is None

@@ -34,6 +34,8 @@ class _Resp:
         return False
 
     async def json(self, content_type=None):
+        if isinstance(self._body, Exception):
+            raise self._body
         return self._body
 
 
@@ -72,6 +74,21 @@ def test_404_from_a_wrong_address_is_not_called_switched_off(mgmt_status):
         asyncio.run(_client(404, mgmt_status).authenticate())
     assert not isinstance(caught.value, WiserKnxApiDisabledError)
     assert caught.value.status == 404
+
+
+def test_html_from_the_management_path_is_a_connection_error_not_a_crash():
+    """Another LAN device serving an SPA index for any path answers 200 + HTML."""
+    client = _client(404, 200)
+
+    def get(url, *args, **kwargs):
+        if "/api/management/" in url:
+            return _Resp(200, ValueError("not json"))
+        return _Resp(404)
+
+    client._session.get = get
+    with pytest.raises(WiserKnxConnectionError) as caught:
+        asyncio.run(client.authenticate())
+    assert not isinstance(caught.value, WiserKnxApiDisabledError)
 
 
 def test_a_working_api_is_untouched():

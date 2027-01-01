@@ -98,6 +98,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           # This job pushes a tag, so the checkout credential has to stay.
+          # Accepted risk (SMA-3176): hassfest and hacs/action run in this job
+          # while that credential sits in .git/config. Both are pinned to full
+          # commit SHAs; splitting the gates into their own job would change
+          # the publisher's ordering for defence-in-depth only. Do not re-raise
+          # unless an action pin is loosened.
           persist-credentials: true
 
       # ---- is there anything to publish? ----
