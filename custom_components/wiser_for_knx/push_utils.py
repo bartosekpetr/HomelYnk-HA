@@ -117,6 +117,10 @@ def verify_callback_signature(
         return False
     if len(body) > MAX_CALLBACK_BODY:
         return False
+    # compare_digest raises TypeError on non-ASCII str; a bad header is a
+    # rejected frame, not an exception.
+    if not header.isascii():
+        return False
     return hmac.compare_digest(
         header.strip(),
         expected_signature(secret, path, authority, date_header, body),
@@ -183,6 +187,10 @@ def parse_callback_body(raw: bytes) -> list[dict[str, Any]]:
     return values
 
 
+# The id is concatenated into a DELETE path, so only a plain token is trusted.
+_SUBSCRIPTION_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
 def subscription_id_from_response(payload: Any) -> str | None:
     """Return the subscription id from a `POST /subscribe` response.
 
@@ -215,7 +223,7 @@ def subscription_id_from_response(payload: Any) -> str | None:
     for row in rows:
         if row.get("type") == "subscription":
             sub_id = row.get("id")
-            if isinstance(sub_id, str) and sub_id:
+            if isinstance(sub_id, str) and _SUBSCRIPTION_ID_RE.fullmatch(sub_id):
                 return sub_id
     for row in rows:
         sub_id = _subscription_id_from_relationships(row)
@@ -237,7 +245,7 @@ def _subscription_id_from_relationships(row: dict[str, Any]) -> str | None:
         if not isinstance(related, str) or "/subscriptions/" not in related:
             continue
         candidate = related.rstrip("/").rsplit("/", 1)[-1]
-        if candidate:
+        if _SUBSCRIPTION_ID_RE.fullmatch(candidate):
             return candidate
     return None
 
